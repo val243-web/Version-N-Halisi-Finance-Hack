@@ -22,11 +22,12 @@ import {
   Wallet,
 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card } from '../../src/components/ui/Primitives';
+import { Card, ErrorBanner } from '../../src/components/ui/Primitives';
 import { getHalisiRiskDisplay } from '../../src/constants/halisiQuestionnaire';
 import { mobileApi } from '../../src/services/api';
 import { useAuthStore } from '../../src/store/authStore';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+import { getErrorMessage } from '../../src/utils/errors';
 import {
   formatDateFr,
   formatMoney,
@@ -37,7 +38,7 @@ import {
 export default function DashboardTab() {
   const router = useRouter();
   const cachedUser = useAuthStore((s) => s.user);
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ['dashboard'],
     queryFn: mobileApi.getDashboard,
   });
@@ -116,6 +117,13 @@ export default function DashboardTab() {
         </View>
 
         <View style={styles.body}>
+          {isError ? (
+            <ErrorBanner
+              message={getErrorMessage(error, 'Impossible de charger votre tableau de bord.')}
+              onRetry={() => void refetch()}
+            />
+          ) : null}
+
           {isLoading && !data ? (
             <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 24 }} />
           ) : null}

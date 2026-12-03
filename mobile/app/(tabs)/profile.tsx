@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Image,
@@ -19,11 +19,12 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, FormField } from '../../src/components/ui/Primitives';
+import { Button, Card, ErrorBanner, FormField } from '../../src/components/ui/Primitives';
 import { mobileApi } from '../../src/services/api';
 import { useAuthStore } from '../../src/store/authStore';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
 import type { CurrencyCode } from '../../src/types/contracts';
+import { getErrorMessage } from '../../src/utils/errors';
 
 export default function ProfileTab() {
   const router = useRouter();
@@ -34,24 +35,40 @@ export default function ProfileTab() {
   const [fullName, setFullName] = useState(user?.fullName ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [currency, setCurrency] = useState<CurrencyCode>(user?.preferredCurrency ?? 'USD');
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editing && user) {
+      setFullName(user.fullName);
+      setEmail(user.email ?? '');
+      setCurrency(user.preferredCurrency);
+    }
+  }, [editing, user]);
 
   const updateMutation = useMutation({
-    mutationFn: () =>
-      mobileApi.updateMe({
-        fullName: fullName.trim(),
-        email: email.trim(),
+    mutationFn: () => {
+      const trimmedEmail = email.trim();
+      return mobileApi.updateMe({
+        fullName: fullName.trim() || undefined,
+        email: trimmedEmail || undefined,
         preferredCurrency: currency,
-      }),
+      });
+    },
     onSuccess: async (updated) => {
+      setActionError(null);
       await setUser(updated);
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       setEditing(false);
+    },
+    onError: (err) => {
+      setActionError(getErrorMessage(err, 'Impossible de mettre à jour votre profil.'));
     },
   });
 
   const deleteBiometricMutation = useMutation({
     mutationFn: mobileApi.deleteBiometricData,
     onSuccess: async () => {
+      setActionError(null);
       if (user) {
         await setUser({ ...user, biometricStatus: 'NOT_ENROLLED' });
       }
@@ -60,6 +77,9 @@ export default function ProfileTab() {
         'Données biométriques supprimées',
         'Votre référence biométrique locale a été supprimée conformément à notre politique de confidentialité.'
       );
+    },
+    onError: (err) => {
+      setActionError(getErrorMessage(err, 'Impossible de supprimer vos données biométriques.'));
     },
   });
 
@@ -85,6 +105,8 @@ export default function ProfileTab() {
           <Text style={styles.name}>{user?.fullName || 'Entrepreneur'}</Text>
           <Text style={styles.role}>Entrepreneur · {user?.phone}</Text>
         </View>
+
+        {actionError ? <ErrorBanner message={actionError} /> : null}
 
         {editing ? (
           <Card style={{ gap: 12 }}>

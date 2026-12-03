@@ -188,6 +188,21 @@ export const AmountStepper: React.FC<{
   </View>
 );
 
+export const ErrorBanner: React.FC<{
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+}> = ({ message, onRetry, retryLabel = 'Réessayer' }) => (
+  <View style={styles.errorBannerBox}>
+    <Text style={styles.errorBannerText}>{message}</Text>
+    {onRetry ? (
+      <Pressable onPress={onRetry} style={styles.errorRetryBtn}>
+        <Text style={styles.errorRetryText}>{retryLabel}</Text>
+      </Pressable>
+    ) : null}
+  </View>
+);
+
 export const RepaymentRing: React.FC<{
   paid: number;
   total: number;
@@ -419,5 +434,33 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.medium,
     fontSize: 12,
     color: Colors.textMuted,
+  },
+  errorBannerBox: {
+    backgroundColor: Colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: Colors.danger,
+    borderRadius: Radii.md,
+    padding: 12,
+    gap: 8,
+  },
+  errorBannerText: {
+    fontFamily: Fonts.medium,
+    fontSize: 13,
+    color: Colors.danger,
+    lineHeight: 18,
+  },
+  errorRetryBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.sm,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.danger,
+  },
+  errorRetryText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 12,
+    color: Colors.danger,
   },
 });

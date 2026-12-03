@@ -1,51 +1,40 @@
-# Intégrations Externes Neotex & Partenaires — FoundCredit
+# Intégrations Externes — FoundCredit
 
-## 1. Principe d'isolation (Pattern Adapter)
-
-Les services Neotex sont traités comme des dépendances externes strictement découplées de la logique métier FoundCredit :
-
-```text
-[Service Métier FoundCredit]
-          │
-          ▼ (Interface contrat interne)
-[IdentityProvider]              [PaymentProvider]              [SmsProvider]
-          │                             │                            │
-          ▼                             ▼                            ▼
-  [HalisiAdapter]               [PaymentAdapter]               [SmsAdapter]
-          │                             │                            │
-          ▼                             ▼                            ▼
-[API Neotex Halisi]            [API Paiement Partenaire]     [API SMS Neotex]
-```
-
-**Règles strictes :**
-- Aucun appel HTTP direct aux API externes depuis les controllers ou services métier.
-- Aucune donnée personnelle envoyée sans consentement ni vérification de signature sur les webhooks entrants.
-- **Aucune simulation trompeuse** : si les identifiants ou endpoints Neotex réels ne sont pas configurés dans l'environnement (`HALISI_API_BASE_URL`, `PAYMENT_PARTNER_BASE_URL`), l'adaptateur retourne explicitement un état `PROVIDER_NOT_CONFIGURED` / `PENDING` et ne marque jamais une identité comme vérifiée ou un paiement comme réussi sans confirmation réelle du fournisseur.
+Toutes les intégrations externes sont exécutées **exclusivement côté backend** (`backend/src/services/`). Le client mobile (`mobile/`) n'appelle jamais directement ces services et ne contient aucun secret.
 
 ---
 
-## 2. Adaptateur Halisi (`IdentityProvider` → `HalisiAdapter`)
+## 1. HALISI Finance API v1.0 (`backend/src/services/halisi.service.ts`)
 
-- **Variables attendues** : `HALISI_API_BASE_URL`, `HALISI_CLIENT_ID`, `HALISI_CLIENT_SECRET`, `HALISI_WEBHOOK_SECRET`.
-- **Méthodes du contrat** :
-  - `initiateVerification(input: { userId, fullName, phone, selfieProvided })` → retourne `{ referenceId, status, providerConfigured, instructions }`.
-  - `getVerificationStatus(referenceId: string)` → interroge le statut réel auprès de Halisi.
-  - `verifyWebhookSignature(payload: string, signature: string)` → valide HMAC-SHA256 avant toute mise à jour en base.
-- **Statut actuel** : Interface et adaptateur prêts à être branchés dès réception de la documentation et des identifiants API Neotex Halisi.
-
----
-
-## 3. Adaptateur Paiement (`PaymentProvider` → `PaymentAdapter`)
-
-- **Variables attendues** : `PAYMENT_PARTNER_BASE_URL`, `PAYMENT_PARTNER_API_KEY`, `PAYMENT_WEBHOOK_SECRET`.
-- **Méthodes du contrat** :
-  - `initiateRepayment(input: { transactionId, idempotencyKey, amount, currency, phone })` → initie l'ordre de paiement côté partenaire.
-  - `verifyPaymentCallback(payload: string, signature: string)` → confirme de façon cryptographique qu'un paiement est effectivement réglé avant de passer l'échéance à `PAID`.
-- **Idempotence** : Chaque requête utilise une clé unique persistée dans `payment_transactions.idempotency_key` pour empêcher tout double débit.
+- **Base URL** : `HALISI_API_BASE_URL` (`https://api.halisi.ai/v1`)
+- **Authentification** : en-tête `Ocp-Apim-Subscription-Key: <HALISI_SUBSCRIPTION_KEY>`
+- **Endpoints utilisés** :
+  - `POST /biometric-enrollment`
+  - `POST /biometric-verification`
+  - `POST /credit-risk-assessment`
+- Voir le détail complet dans [docs/halisi-integration.md](file:///C:/Users/JUST%20Val/Desktop/Hackathon%20Halisi/Version-N-Halisi-Finance-Hack/docs/halisi-integration.md).
 
 ---
 
-## 4. Adaptateur SMS OTP (`SmsProvider` → `SmsAdapter`)
+## 2. Resend — Envoi des OTP par e-mail (`backend/src/services/mail.service.ts`)
 
-- **Variables attendues** : `SMS_PROVIDER_BASE_URL`, `SMS_PROVIDER_API_KEY`.
-- En environnement de développement sans passerelle SMS active, les codes OTP sont journalisés de façon sécurisée côté serveur uniquement pour les tests, avec indication claire dans la réponse de développement que la passerelle SMS externe n'est pas encore connectée.
+- **Endpoint** : `POST https://api.resend.com/emails`
+- **Variables attendues** : `RESEND_API_KEY`, `MAIL_FROM`
+- **Rôle** : Envoi des codes OTP à 6 chiffres (`REGISTER` et `RECOVER`), valables 10 minutes.
+- **Note environnement Sandbox** : Avec `onboarding@resend.dev`, Resend n'autorise l'envoi qu'à l'adresse e-mail du compte Resend tant qu'un domaine personnalisé (ex. `just.dev`) n'est pas vérifié via DNS.
+
+---
+
+## 3. Google Gemini — Assistant budgétaire (`backend/src/controllers/api.controller.ts`)
+
+- **SDK** : `@google/genai` (`gemini-2.5-flash`)
+- **Variable attendue** : `GEMINI_API_KEY` (optionnelle)
+- **Fallback** : Si `GEMINI_API_KEY` est absente, invalide ou en erreur réseau/API, le backend bascule automatiquement sur un calcul budgétaire local sans bloquer l'application.
+
+---
+
+## 4. Paiements & Partenaires financiers (`backend/src/services/credits.service.ts`)
+
+- Les contrats de crédit (`credits`) et échéances (`repayment_schedules`) sont lus depuis PostgreSQL.
+- `POST /api/v1/credits/:id/repayments/:installmentId/pay` exige un en-tête `Idempotency-Key` pour éviter tout double enregistrement.
+- **Mode démonstration hackathon** : en l'absence d'API partenaire Mobile Money / banque branchée, les paiements initiés dans l'écran de suivi enregistrent une référence `PAY-...` de démonstration et mettent à jour le solde de test ; `npm --prefix backend run db:seed:demo` permet de créer un contrat de test fictif.

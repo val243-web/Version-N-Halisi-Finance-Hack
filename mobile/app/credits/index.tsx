@@ -13,17 +13,19 @@ import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, RepaymentRing } from '../../src/components/ui/Primitives';
+import { Button, Card, ErrorBanner, RepaymentRing } from '../../src/components/ui/Primitives';
 import { ApiClientError, mobileApi } from '../../src/services/api';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+import { getErrorMessage } from '../../src/utils/errors';
 import { formatDateFr, formatMoney } from '../../src/utils/format';
 
 export default function CreditsTrackingScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [selectedCreditId, setSelectedCreditId] = useState<string | null>(null);
 
-  const { data: credits = [], isLoading, isRefetching, refetch } = useQuery({
+  const { data: credits = [], isLoading, isError, error, isRefetching, refetch } = useQuery({
     queryKey: ['credits'],
     queryFn: mobileApi.listCredits,
   });
@@ -51,7 +53,8 @@ export default function CreditsTrackingScreen() {
     },
   });
 
-  const activeCredit = credits[0];
+  const activeCredit =
+    credits.find((c) => c.id === selectedCreditId) ?? credits[0];
   const paidInstallments = activeCredit
     ? activeCredit.installments.filter((i) => i.status === 'PAID').length
     : 0;
@@ -73,6 +76,32 @@ export default function CreditsTrackingScreen() {
           <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={Colors.primary} />
         }
       >
+        {isError ? (
+          <ErrorBanner
+            message={getErrorMessage(error, 'Impossible de charger vos crédits.')}
+            onRetry={() => void refetch()}
+          />
+        ) : null}
+
+        {credits.length > 1 ? (
+          <View style={styles.creditTabsRow}>
+            {credits.map((c, idx) => {
+              const selected = activeCredit?.id === c.id;
+              return (
+                <Pressable
+                  key={c.id}
+                  onPress={() => setSelectedCreditId(c.id)}
+                  style={[styles.creditTabChip, selected && styles.creditTabChipActive]}
+                >
+                  <Text style={[styles.creditTabText, selected && styles.creditTabTextActive]}>
+                    Crédit #{idx + 1} · {formatMoney(c.principalAmount, c.currency)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
         {isLoading ? (
           <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 32 }} />
         ) : !activeCredit ? (
@@ -208,4 +237,16 @@ const styles = StyleSheet.create({
   paidRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   paidText: { fontFamily: Fonts.semiBold, fontSize: 12, color: Colors.success },
   dueText: { fontFamily: Fonts.medium, fontSize: 11, color: Colors.warning },
+  creditTabsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  creditTabChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.white,
+  },
+  creditTabChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primarySoft },
+  creditTabText: { fontFamily: Fonts.medium, fontSize: 12, color: Colors.textMuted },
+  creditTabTextActive: { fontFamily: Fonts.bold, color: Colors.primary },
 });

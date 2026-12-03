@@ -12,20 +12,21 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Info, ShieldCheck } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card } from '../../src/components/ui/Primitives';
+import { Button, Card, ErrorBanner } from '../../src/components/ui/Primitives';
 import {
   getHalisiRiskDisplay,
   HALISI_MANDATORY_DISCLAIMER,
 } from '../../src/constants/halisiQuestionnaire';
 import { mobileApi } from '../../src/services/api';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+import { getErrorMessage } from '../../src/utils/errors';
 import { formatDateFr, formatMoney } from '../../src/utils/format';
 
 export default function EvaluationResultScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
 
-  const { data: request, isLoading } = useQuery({
+  const { data: request, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['credit-request', id],
     queryFn: () => mobileApi.getCreditRequest(String(id)),
     enabled: Boolean(id),
@@ -47,7 +48,12 @@ export default function EvaluationResultScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        {isLoading || !request ? (
+        {isError ? (
+          <ErrorBanner
+            message={getErrorMessage(error, 'Impossible de charger cette évaluation.')}
+            onRetry={() => void refetch()}
+          />
+        ) : isLoading || !request ? (
           <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 32 }} />
         ) : (
           <>

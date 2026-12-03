@@ -58,3 +58,10 @@ export function formatMobileErrorMessage(
   }
   return mapped;
 }
+
+export function getErrorMessage(err: unknown, fallback = 'Une erreur est survenue. Réessayez.'): string {
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  return fallback;
+}

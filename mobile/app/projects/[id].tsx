@@ -13,9 +13,10 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArrowLeft, ClipboardList, Send } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, FormField } from '../../src/components/ui/Primitives';
+import { Button, Card, ErrorBanner, FormField } from '../../src/components/ui/Primitives';
 import { mobileApi } from '../../src/services/api';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+import { getErrorMessage } from '../../src/utils/errors';
 import { formatMoney, getProjectStatusLabel, getSectorLabel } from '../../src/utils/format';
 
 export default function ProjectDetailScreen() {
@@ -24,8 +25,10 @@ export default function ProjectDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [question, setQuestion] = useState('');
   const [advice, setAdvice] = useState<{ answer: string; disclaimer: string } | null>(null);
+  const [assistantError, setAssistantError] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
-  const { data: project, isLoading } = useQuery({
+  const { data: project, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['project', id],
     queryFn: () => mobileApi.getProject(String(id)),
     enabled: Boolean(id),
@@ -34,17 +37,25 @@ export default function ProjectDetailScreen() {
   const assistantMutation = useMutation({
     mutationFn: () => mobileApi.askProjectAssistant(String(id), question.trim()),
     onSuccess: (res) => {
+      setAssistantError(null);
       setAdvice({ answer: res.answer, disclaimer: res.disclaimer });
       setQuestion('');
+    },
+    onError: (err) => {
+      setAssistantError(getErrorMessage(err, 'Impossible de contacter l’assistant budgétaire.'));
     },
   });
 
   const archiveMutation = useMutation({
     mutationFn: () => mobileApi.archiveProject(String(id)),
     onSuccess: () => {
+      setArchiveError(null);
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       router.replace('/(tabs)/projects');
+    },
+    onError: (err) => {
+      setArchiveError(getErrorMessage(err, 'Impossible d’archiver ce projet.'));
     },
   });
 
@@ -61,7 +72,12 @@ export default function ProjectDetailScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        {isLoading || !project ? (
+        {isError ? (
+          <ErrorBanner
+            message={getErrorMessage(error, 'Impossible de charger ce projet.')}
+            onRetry={() => void refetch()}
+          />
+        ) : isLoading || !project ? (
           <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 32 }} />
         ) : (
           <>
@@ -157,6 +173,8 @@ export default function ProjectDetailScreen() {
                 iconRight={<Send size={16} color={Colors.primary} />}
               />
 
+              {assistantError ? <ErrorBanner message={assistantError} /> : null}
+
               {advice ? (
                 <View style={styles.adviceBox}>
                   <Text style={styles.adviceText}>{advice.answer}</Text>
@@ -164,6 +182,8 @@ export default function ProjectDetailScreen() {
                 </View>
               ) : null}
             </Card>
+
+            {archiveError ? <ErrorBanner message={archiveError} /> : null}
 
             <Button
               title="Archiver ce projet"

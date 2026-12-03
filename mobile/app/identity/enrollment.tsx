@@ -5,10 +5,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Camera, CheckCircle2, ShieldCheck, Trash2 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FaceCaptureModal } from '../../src/components/biometric/FaceCaptureModal';
-import { Button, Card } from '../../src/components/ui/Primitives';
+import { Button, Card, ErrorBanner } from '../../src/components/ui/Primitives';
 import { ApiClientError, mobileApi } from '../../src/services/api';
 import { useAuthStore } from '../../src/store/authStore';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+import { getErrorMessage } from '../../src/utils/errors';
 import { formatDateFr } from '../../src/utils/format';
 
 export default function IdentityEnrollmentScreen() {
@@ -17,8 +18,9 @@ export default function IdentityEnrollmentScreen() {
   const { user, setUser } = useAuthStore();
   const [modalVisible, setModalVisible] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
-  const { data: status, isLoading, refetch } = useQuery({
+  const { data: status, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['biometric-status'],
     queryFn: mobileApi.getBiometricStatus,
   });
@@ -50,11 +52,15 @@ export default function IdentityEnrollmentScreen() {
   const deleteMutation = useMutation({
     mutationFn: mobileApi.deleteBiometricData,
     onSuccess: async () => {
+      setPageError(null);
       if (user) {
         await setUser({ ...user, biometricStatus: 'NOT_ENROLLED' });
       }
       await refetch();
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => {
+      setPageError(getErrorMessage(err, 'Impossible de supprimer vos données biométriques.'));
     },
   });
 
@@ -69,6 +75,13 @@ export default function IdentityEnrollmentScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
+        {isError ? (
+          <ErrorBanner
+            message={getErrorMessage(error, 'Impossible de vérifier votre statut biométrique.')}
+            onRetry={() => void refetch()}
+          />
+        ) : null}
+        {pageError ? <ErrorBanner message={pageError} /> : null}
         {isLoading ? (
           <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 32 }} />
         ) : (

@@ -42,13 +42,17 @@
    Complétez `backend/.env` selon le tableau ci-dessous (ne jamais commiter `.env`).
 3. **Appliquer les migrations PostgreSQL** :
    ```bash
+   # PostgreSQL local / TCP 5432 :
    npx prisma migrate dev
+   # Ou Neon Serverless (via WebSocket port 443) :
+   npm run db:push:neon
    ```
+   *(Optionnel en démonstration : `npm run db:seed:demo` pour générer un crédit fictif et son échéancier de test.)*
 4. **Lancer le serveur sur le port `4000`** :
    ```bash
    npm run dev
    ```
-   Vérifiez `GET http://localhost:4000/api/v1/health`.
+   Le serveur affiche `http://localhost:4000/api/v1/health` et les URL LAN pour Expo Go (vérifiez `GET http://localhost:4000/api/v1/health`).
 
 ---
 
@@ -123,7 +127,7 @@ cd mobile && npx expo export --platform android --output-dir dist-check
 ## 7. Checklist avant démonstration (Hackathon Bukavu)
 
 - [ ] `backend/.env` renseigné avec `HALISI_SUBSCRIPTION_KEY`, `RESEND_API_KEY`, `BIOMETRIC_ENCRYPTION_KEY` (64 hex), `JWT_*` (64+ chars) et `DATABASE_URL` PostgreSQL actif.
-- [ ] `npx prisma migrate deploy` (ou `migrate dev`) exécuté sans erreur sur PostgreSQL.
+- [ ] `npx prisma migrate deploy` (ou `npm run db:push:neon` pour Neon WebSocket 443) exécuté sans erreur sur PostgreSQL.
 - [ ] `mobile/.env` pointe vers l'IP locale du PC (`http://IP_LOCALE:4000/api/v1`) ou l'URL HTTPS publique si le téléphone et le PC sont sur le même réseau.
 - [ ] Vérifier qu'aucun fichier `.env` réel n'est suivi par Git (`git ls-files | grep '\.env$'` vide).
 - [ ] Tester le parcours complet sur Expo Go : Inscription (e-mail + téléphone RDC `+243`) -> OTP reçu par e-mail -> Enrôlement facial carré 640x640 -> Création de projet -> Demande de crédit (vérification faciale bloquante -> USD + 10 questions `q001`..`q010`) -> Résultat HALISI avec mention indicative.

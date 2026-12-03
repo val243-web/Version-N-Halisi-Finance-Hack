@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { neonConfig } from '@neondatabase/serverless';
 import { PrismaNeon } from '@prisma/adapter-neon';
 import { PrismaClient } from '@prisma/client';
@@ -8,7 +9,7 @@ declare global {
 }
 
 function createPrismaClient(): PrismaClient {
-  const databaseUrl = process.env.DATABASE_URL ?? '';
+  const databaseUrl = (process.env.DATABASE_URL ?? '').trim();
   const log: Array<'warn' | 'error'> =
     process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'];
 

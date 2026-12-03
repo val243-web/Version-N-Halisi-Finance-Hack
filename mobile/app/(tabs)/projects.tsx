@@ -4,9 +4,10 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card } from '../../src/components/ui/Primitives';
+import { Button, Card, ErrorBanner } from '../../src/components/ui/Primitives';
 import { mobileApi } from '../../src/services/api';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+import { getErrorMessage } from '../../src/utils/errors';
 import {
   formatMoney,
   getProjectProgressPercent,
@@ -16,7 +17,7 @@ import {
 
 export default function ProjectsTab() {
   const router = useRouter();
-  const { data: projects = [], isRefetching, refetch } = useQuery({
+  const { data: projects = [], isError, error, isRefetching, refetch } = useQuery({
     queryKey: ['projects'],
     queryFn: mobileApi.listProjects,
   });
@@ -35,6 +36,14 @@ export default function ProjectsTab() {
         data={projects}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          isError ? (
+            <ErrorBanner
+              message={getErrorMessage(error, 'Impossible de charger vos projets.')}
+              onRetry={() => void refetch()}
+            />
+          ) : null
+        }
         refreshControl={
           <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={Colors.primary} />
         }

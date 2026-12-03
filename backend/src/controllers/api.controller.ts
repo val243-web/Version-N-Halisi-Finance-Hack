@@ -189,6 +189,19 @@ export const biometricController = {
   },
 };
 
+const ASSISTANT_DISCLAIMER =
+  "Cet assistant aide uniquement à structurer votre budget. Il n'émet jamais de décision de crédit.";
+
+function buildLocalAssistantReply(project: Awaited<ReturnType<typeof getProjectById>>) {
+  const fin = project.financials;
+  const net = fin ? fin.projectedMonthlyRevenue - fin.projectedMonthlyExpenses : 0;
+  return {
+    aiPowered: false,
+    answer: `Pour « ${project.name} », le financement recherché est de ${fin?.requestedFinancing ?? 0} ${fin?.currency ?? 'USD'}. Excédent mensuel déclaré : ${net.toFixed(2)} ${fin?.currency ?? 'USD'}.`,
+    disclaimer: ASSISTANT_DISCLAIMER,
+  };
+}
+
 export const projectsController = {
   async create(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
@@ -233,33 +246,39 @@ export const projectsController = {
 
       const fin = project.financials;
       if (!env.geminiApiKey || env.geminiApiKey.trim().length < 10) {
-        const net = fin ? fin.projectedMonthlyRevenue - fin.projectedMonthlyExpenses : 0;
-        sendSuccess(res, {
-          aiPowered: false,
-          answer: `Pour « ${project.name} », le financement recherché est de ${fin?.requestedFinancing ?? 0} ${fin?.currency ?? 'USD'}. Excédent mensuel déclaré : ${net.toFixed(2)} ${fin?.currency ?? 'USD'}.`,
-          disclaimer:
-            "Cet assistant aide uniquement à structurer votre budget. Il n'émet jamais de décision de crédit.",
-        });
+        sendSuccess(res, buildLocalAssistantReply(project));
         return;
       }
 
-      const ai = new GoogleGenAI({
-        apiKey: env.geminiApiKey,
-      });
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: `Projet: ${project.name} (${project.sector}, ${project.location}). Financement recherché: ${fin?.requestedFinancing} ${fin?.currency}. Revenus/mois: ${fin?.projectedMonthlyRevenue}. Dépenses/mois: ${fin?.projectedMonthlyExpenses}. Question: ${question}`,
-        config: {
-          systemInstruction:
-            "Tu es l'assistant pédagogique FoundCredit en français. Réponds en moins de 120 mots. N'invente aucun chiffre et ne promets jamais l'obtention d'un crédit.",
-        },
-      });
-      sendSuccess(res, {
-        aiPowered: true,
-        answer: response.text?.trim() || 'Analyse indisponible.',
-        disclaimer:
-          "Cet assistant aide uniquement à structurer votre budget. Il n'émet jamais de décision de crédit.",
-      });
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: env.geminiApiKey,
+        });
+        const response = await ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: `Projet: ${project.name} (${project.sector}, ${project.location}). Financement recherché: ${fin?.requestedFinancing} ${fin?.currency}. Revenus/mois: ${fin?.projectedMonthlyRevenue}. Dépenses/mois: ${fin?.projectedMonthlyExpenses}. Question: ${question}`,
+          config: {
+            systemInstruction:
+              "Tu es l'assistant pédagogique FoundCredit en français. Réponds en moins de 120 mots. N'invente aucun chiffre et ne promets jamais l'obtention d'un crédit.",
+          },
+        });
+        const text = response.text?.trim();
+        if (!text) {
+          sendSuccess(res, buildLocalAssistantReply(project));
+          return;
+        }
+        sendSuccess(res, {
+          aiPowered: true,
+          answer: text,
+          disclaimer: ASSISTANT_DISCLAIMER,
+        });
+      } catch (geminiErr) {
+        console.warn(
+          'Gemini assistant fallback triggered:',
+          geminiErr instanceof Error ? geminiErr.message : 'Unknown error'
+        );
+        sendSuccess(res, buildLocalAssistantReply(project));
+      }
     } catch (err) {
       next(err);
     }

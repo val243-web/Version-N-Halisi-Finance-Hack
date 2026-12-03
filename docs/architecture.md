@@ -2,48 +2,35 @@
 
 ## 1. Vue d'ensemble
 
-FoundCredit est structuré selon une architecture modulaire en couches inspirée de la Clean Architecture et de NestJS, adaptée pour s'exécuter de façon unifiée sur Node.js (Express + Vite en développement sur le port `3000`, build statique + API Node en production).
+FoundCredit repose sur une architecture découplée en deux applications principales :
+- **`backend/`** : API REST indépendante Node.js + Express + TypeScript + Prisma ORM + PostgreSQL (Neon Serverless via WebSocket ou PostgreSQL standard), écoutant sur le port `4000` (`/api/v1`).
+- **`mobile/`** : Application mobile native React Native + Expo SDK 52 + Expo Router + TypeScript, qui communique uniquement avec le backend FoundCredit (aucun secret embarqué côté mobile).
+- **`archive/web-mvp/`** : Ancien prototype web React/Vite archivé (non utilisé).
 
-### Couches principales
+### Couches du Backend (`backend/src/`)
 
-1. **Contrats partagés (`src/shared/contracts/`)**
-   - Enums métier (`Currency`, `ProjectPathway`, `CreditRequestStatus`, `IdentityVerificationStatus`, etc.).
-   - Interfaces de DTO et enveloppes de réponse API standardisées (`ApiResponse<T>`, `ApiErrorResponse`).
-   - Zéro dépendance runtime côté client/serveur.
-
-2. **Backend modulaire (`src/server/`)**
-   - Point d'entrée : `server.ts` (Express, sécurité HTTP, CORS strict, rate limiting, Swagger `/api/docs`, montage `/api/v1`, Vite middleware en dev).
-   - Modules métier indépendants :
-     - `auth` : inscription, connexion, OTP, refresh token avec rotation/révocation, récupération.
-     - `users` : profil entrepreneur, préférences (devise d'affichage USD/CDF).
-     - `identity` : workflow de vérification Halisi et suivi des statuts.
-     - `projects` : deux parcours de création (capital existant insuffisant / démarrage sans capital), données financières et justificatifs.
-     - `credit-requests` : constitution, validation serveur et soumission des demandes.
-     - `evaluation` : moteur d'analyse financière déterministe et explicable + explications IA facultatives (Gemini côté serveur).
-     - `credits` : contrats de crédit effectivement approuvés et conditions partenaire.
-     - `repayments` : échéanciers, tentatives de paiement idempotentes, confirmation par webhook/partenaire.
-     - `notifications` : alertes internes et rappels d'échéances.
-     - `integrations` : adaptateurs externes (`HalisiAdapter`, `PaymentAdapter`, `SmsAdapter`).
-   - Séparation stricte par module : `*.controller.ts`, `*.service.ts`, `*.dto.ts`, `guards/`, `adapters/`, `*.test.ts`.
-   - **Règle d'or** : aucune logique métier ni requête SQL directe dans les controllers.
-
-3. **Frontend mobile-first (`src/client/` / `src/`)**
-   - Design system centralisé fidèle à la maquette officielle FoundCredit (`#8B1E3F`, `#FFFFFF`, `#F8F9FA`, `#10B981`, `#F59E0B`, typographie Poppins 400/500/700, pas de dégradés).
-   - Ergonomie tactile mobile (zones d'atteinte du pouce, cibles >= 44px, barre de navigation inférieure à 4 onglets) et mise en page desktop multi-colonnes fluide sur grands écrans.
-   - Gestion d'état serveur via TanStack Query et formulaires progressifs validés par React Hook Form + Zod.
+1. **Configuration & Sécurité (`config/env.ts`, `utils/crypto.ts`, `utils/errors.ts`, `middlewares/`)**
+   - Validation stricte des variables d'environnement au démarrage (`PORT`, `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `BIOMETRIC_ENCRYPTION_KEY`, etc.).
+   - `helmet`, `cors` configurable, `express-rate-limit` sur `/auth/*`, `requireAuth` (JWT Bearer), `parseBody` (Zod) et enveloppe JSON uniforme `{ success, data | error, meta }`.
+2. **Accès aux données (`repositories/prisma.ts`, `prisma/schema.prisma`)**
+   - Client Prisma partagé avec détection automatique des URLs `.neon.tech` pour utiliser `@prisma/adapter-neon` + `ws` (WebSocket port `443`).
+   - Script de migration/vérification Neon : `npm run db:push:neon` (`src/scripts/applyNeonSchema.ts`).
+3. **Services métier & passerelles (`services/`)**
+   - `auth.service.ts` : inscription, connexion, OTP par e-mail, rotation/révocation des refresh tokens, récupération de compte.
+   - `mail.service.ts` : envoi d'OTP à 6 chiffres via l'API Resend (`https://api.resend.com/emails`).
+   - `halisi.service.ts` : adaptateur officiel HALISI Finance API v1.0 (`Ocp-Apim-Subscription-Key` serveur uniquement, retries `429`/`5xx`, normalisation des réponses).
+   - `biometric.service.ts` : enrôlement facial, chiffrement AES-256-GCM des signatures biométriques, vérification faciale et journalisation `audit_logs`.
+   - `projects.service.ts` : création, consultation et archivage des projets (`WITH_EXISTING_CAPITAL` / `WITHOUT_CAPITAL`).
+   - `credit.service.ts` : soumission et évaluation HALISI (`Small Business Growth`, `USD`, `q001..q010`) bloquée tant que la vérification biométrique n'est pas validée (`match === true`).
+   - `credits.service.ts` : suivi des crédits accordés, échéanciers, paiements idempotents (`Idempotency-Key`) et notifications.
+4. **Contrôleurs & Routes (`controllers/api.controller.ts`, `routes/v1.routes.ts`)**
+   - Délégation stricte aux validateurs Zod et aux services métier, plus assistant budgétaire pédagogique (`@google/genai` avec fallback local).
 
 ---
 
 ## 2. Sécurité & Gouvernance des données
 
 - **Mots de passe** : Hashage côté serveur avec `scrypt` (sel aléatoire par utilisateur, comparaison à temps constant via `crypto.timingSafeEqual`).
-- **Sessions JWT** : Access Token court terme (en mémoire côté client, jamais dans `localStorage` pour les sessions custom) + Refresh Token avec hachage en base (`refresh_tokens`), rotation à chaque renouvellement et révocation immédiate à la déconnexion.
-- **Autorisation** : Contrôle systématique de propriété (`userId`) sur chaque ressource protégée (`projects`, `credit-requests`, `credits`, `notifications`).
-- **Intégrité financière** :
-  - Recalcul côté serveur de tous les montants (`requestedAmount`, `financingGap`, totaux de remboursement) — les montants du frontend ne sont jamais crus aveuglément.
-  - Transactions PostgreSQL ACID pour la création d'un crédit, la génération d'échéancier et l'enregistrement d'un paiement.
-  - Clé d'idempotence (`Idempotency-Key`) sur les initiations de paiement.
-  - Journalisation immuable dans `audit_logs`.
-- **Encadrement de l'IA** :
-  - L'IA (via `@google/genai` côté serveur uniquement) aide à formuler des conseils budgétaires et expliquer les facteurs de risque.
-  - L'IA n'invente jamais de revenus, ne modifie pas les chiffres financiers et n'émet jamais de décision officielle d'octroi de crédit.
+- **Sessions JWT** : Access Token court terme (`15m`, stocké en mémoire Zustand côté mobile) + Refresh Token (`7d`, stocké dans `Expo SecureStore` côté mobile et haché SHA-256 dans `refresh_tokens` côté serveur) avec rotation et révocation en cas de réutilisation.
+- **Biométrie** : Signatures HALISI chiffrées au repos en `AES-256-GCM` (`BIOMETRIC_ENCRYPTION_KEY`, 64 caractères hexadécimaux), politique de rétention (`BIOMETRIC_RETENTION_DAYS`) et suppression immédiate via `DELETE /api/v1/biometric`.
+- **Encadrement de l'IA** : L'assistant budgétaire Gemini (`gemini-2.5-flash`) aide à structurer le budget du projet avec repli automatique sur un résumé local en cas d'indisponibilité, sans jamais émettre de décision de crédit.

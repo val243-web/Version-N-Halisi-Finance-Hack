@@ -3,14 +3,15 @@ import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card } from '../../src/components/ui/Primitives';
+import { Card, ErrorBanner } from '../../src/components/ui/Primitives';
 import { mobileApi } from '../../src/services/api';
 import { Colors, Fonts, Spacing } from '../../src/theme/tokens';
+import { getErrorMessage } from '../../src/utils/errors';
 import { formatDateFr } from '../../src/utils/format';
 
 export default function NotificationsTab() {
   const queryClient = useQueryClient();
-  const { data: notifications = [], isRefetching, refetch } = useQuery({
+  const { data: notifications = [], isError, error, isRefetching, refetch } = useQuery({
     queryKey: ['notifications'],
     queryFn: mobileApi.listNotifications,
   });
@@ -33,6 +34,14 @@ export default function NotificationsTab() {
         data={notifications}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          isError ? (
+            <ErrorBanner
+              message={getErrorMessage(error, 'Impossible de charger vos notifications.')}
+              onRetry={() => void refetch()}
+            />
+          ) : null
+        }
         refreshControl={
           <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={Colors.primary} />
         }

@@ -65,16 +65,20 @@ export default function NewCreditRequestScreen() {
   });
 
   useEffect(() => {
-    if (!selectedProjectId && projects.length > 0) {
-      setSelectedProjectId(projects[0].id);
-      const fin = projects[0].financials;
-      if (fin && fin.currency === 'USD' && fin.requestedFinancing > 0) {
-        setLoanAmountUsd(Math.max(50, Math.round(fin.requestedFinancing)));
-      }
-      if (fin && fin.projectedMonthlyRevenue > 0 && fin.currency === 'USD') {
-        setIncomePeriod('annual');
-        setIncomeInput(String(Math.round(fin.projectedMonthlyRevenue * 12)));
-      }
+    const targetProject =
+      projects.find((p) => p.id === selectedProjectId) ?? projects[0];
+    if (!targetProject) return;
+
+    if (!selectedProjectId) {
+      setSelectedProjectId(targetProject.id);
+    }
+    const fin = targetProject.financials;
+    if (fin && fin.currency === 'USD' && fin.requestedFinancing > 0) {
+      setLoanAmountUsd(Math.max(50, Math.round(fin.requestedFinancing)));
+    }
+    if (fin && fin.projectedMonthlyRevenue > 0 && fin.currency === 'USD') {
+      setIncomePeriod('annual');
+      setIncomeInput(String(Math.round(fin.projectedMonthlyRevenue * 12)));
     }
   }, [projects, selectedProjectId]);
 
