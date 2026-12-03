@@ -32,7 +32,10 @@ Swagger UI (documentation interactive de l'API) : `http://localhost:3000/api/doc
 ## Documentation disponible
 
 - [`Valdoc.md`](./Valdoc.md) — **Guide complet d'implémentation finale (React Native + Expo, NestJS, PostgreSQL/Prisma, Neotex et prévention de chaque bug)**
+- [`docs/mobile-expo.md`](./docs/mobile-expo.md) — **Application mobile React Native Expo (`mobile/`) & Backend PostgreSQL/HALISI (`backend/`)**
+- [`docs/halisi-integration.md`](./docs/halisi-integration.md) — **Intégration officielle HALISI Finance API v1.0**
 - [`docs/architecture.md`](./docs/architecture.md) — Architecture technique et sécurité
 - [`docs/database.md`](./docs/database.md) — Modèle relationnel à 14+ tables
 - [`docs/api.md`](./docs/api.md) — Référence API REST `/api/v1`
 - [`docs/integrations.md`](./docs/integrations.md) — Contrats des adaptateurs externes Neotex / Halisi
+

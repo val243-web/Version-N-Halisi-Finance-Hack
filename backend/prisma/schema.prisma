@@ -1,0 +1,373 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Currency {
+  USD
+  CDF
+}
+
+enum ProjectPathway {
+  WITH_EXISTING_CAPITAL
+  WITHOUT_CAPITAL
+}
+
+enum ProjectSector {
+  COMMERCE
+  AGRICULTURE
+  ARTISANAT
+  SERVICES
+  RESTAURATION
+  TECHNOLOGIE
+  AUTRE
+}
+
+enum ProjectStatus {
+  DRAFT
+  READY
+  IN_EVALUATION
+  FUNDED
+  ARCHIVED
+}
+
+enum BiometricEnrollmentStatus {
+  NOT_ENROLLED
+  ENROLLED
+  FAILED
+  DELETED
+}
+
+enum CreditRequestStatus {
+  DRAFT
+  VERIFICATION_REQUIRED
+  VERIFIED_FOR_REQUEST
+  SUBMITTED
+  ASSESSED
+  APPROVED
+  REJECTED
+}
+
+enum HalisiRiskLevel {
+  low
+  medium
+  high
+}
+
+enum CreditStatus {
+  ACTIVE
+  COMPLETED
+  DELINQUENT
+  CANCELLED
+}
+
+enum RepaymentInstallmentStatus {
+  UPCOMING
+  DUE
+  PAID
+  OVERDUE
+}
+
+enum PaymentTransactionStatus {
+  INITIATED
+  PENDING_CONFIRMATION
+  CONFIRMED
+  FAILED
+}
+
+enum NotificationType {
+  IDENTITY
+  PROJECT
+  CREDIT_REQUEST
+  REPAYMENT_REMINDER
+  PAYMENT
+  SYSTEM
+}
+
+model User {
+  id                String   @id @default(uuid())
+  fullName          String   @map("full_name")
+  phone             String   @unique
+  email             String?  @unique
+  passwordHash      String   @map("password_hash")
+  preferredCurrency Currency @default(USD) @map("preferred_currency")
+  phoneVerified     Boolean  @default(false) @map("phone_verified")
+  biometricConsent  Boolean  @default(false) @map("biometric_consent")
+  biometricConsentAt DateTime? @map("biometric_consent_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  otpCodes             OtpCode[]
+  refreshTokens        RefreshToken[]
+  biometricReference   BiometricReference?
+  biometricChecks      BiometricVerificationAttempt[]
+  projects             Project[]
+  creditRequests       CreditRequest[]
+  credits              Credit[]
+  paymentTransactions  PaymentTransaction[]
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+
+  @@map("users")
+}
+
+model OtpCode {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  phone      String
+  codeHash   String    @map("code_hash")
+  purpose    String
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+  @@map("otp_codes")
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid())
+  userId            String    @map("user_id")
+  tokenHash         String    @unique @map("token_hash")
+  expiresAt         DateTime  @map("expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  replacedByTokenId String?   @map("replaced_by_token_id")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// HALISI does not persist enrollments: backend stores user <-> (identifier, encrypted signature)
+model BiometricReference {
+  id                 String                    @id @default(uuid())
+  userId             String                    @unique @map("user_id")
+  halisiIdentifier   String                    @map("halisi_identifier")
+  encryptedSignature String                    @map("encrypted_signature")
+  status             BiometricEnrollmentStatus @default(ENROLLED)
+  requestId          String?                   @map("request_id")
+  retentionExpiresAt DateTime                  @map("retention_expires_at")
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  updatedAt          DateTime                  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([retentionExpiresAt])
+  @@map("biometric_references")
+}
+
+model BiometricVerificationAttempt {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  matched     Boolean
+  httpStatus  Int      @map("http_status")
+  errorCode   String?  @map("error_code")
+  requestId   String?  @map("request_id")
+  consumedForRequestId String? @map("consumed_for_request_id")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("biometric_verification_attempts")
+}
+
+model Project {
+  id             String         @id @default(uuid())
+  userId         String         @map("user_id")
+  name           String
+  pathway        ProjectPathway
+  sector         ProjectSector
+  description    String
+  location       String
+  targetAudience String         @map("target_audience")
+  status         ProjectStatus  @default(READY)
+  archivedAt     DateTime?      @map("archived_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  financials     ProjectFinancial[]
+  documents      ProjectDocument[]
+  creditRequests CreditRequest[]
+
+  @@index([userId, archivedAt, createdAt])
+  @@map("projects")
+}
+
+model ProjectFinancial {
+  id                       String   @id @default(uuid())
+  projectId                String   @map("project_id")
+  currency                 Currency @default(USD)
+  totalProjectCost         Decimal  @db.Decimal(14, 2) @map("total_project_cost")
+  availableCapital         Decimal  @db.Decimal(14, 2) @map("available_capital")
+  requestedFinancing       Decimal  @db.Decimal(14, 2) @map("requested_financing")
+  projectedMonthlyRevenue  Decimal  @db.Decimal(14, 2) @map("projected_monthly_revenue")
+  projectedMonthlyExpenses Decimal  @db.Decimal(14, 2) @map("projected_monthly_expenses")
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("project_financials")
+}
+
+model ProjectDocument {
+  id           String   @id @default(uuid())
+  projectId    String   @map("project_id")
+  title        String
+  documentType String   @map("document_type")
+  fileName     String   @map("file_name")
+  mimeType     String   @map("mime_type")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_documents")
+}
+
+model CreditRequest {
+  id                     String              @id @default(uuid())
+  projectId              String              @map("project_id")
+  userId                 String              @map("user_id")
+  biometricVerificationId String             @map("biometric_verification_id")
+  loanAmountUsd          Decimal             @db.Decimal(14, 2) @map("loan_amount_usd")
+  annualIncomeUsd        Decimal             @db.Decimal(14, 2) @map("annual_income_usd")
+  purpose                String
+  answersJson            Json                @map("answers_json")
+  status                 CreditRequestStatus @default(SUBMITTED)
+  submittedAt            DateTime            @default(now()) @map("submitted_at")
+  createdAt              DateTime            @default(now()) @map("created_at")
+  updatedAt              DateTime            @updatedAt @map("updated_at")
+
+  project     Project                @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assessments HalisiRiskAssessment[]
+  credit      Credit?
+
+  @@index([userId, status, createdAt])
+  @@map("credit_requests")
+}
+
+model HalisiRiskAssessment {
+  id                 String          @id @default(uuid())
+  creditRequestId    String          @map("credit_request_id")
+  productName        String          @default("Small Business Growth") @map("product_name")
+  currency           String          @default("USD")
+  riskLevel          HalisiRiskLevel @map("risk_level")
+  finalRiskLevel     HalisiRiskLevel @map("final_risk_level")
+  finalInterestRate  Decimal?        @db.Decimal(6, 2) @map("final_interest_rate")
+  decisionReason     String?         @map("decision_reason")
+  applicationJson    Json?           @map("application_json")
+  advisoryJson       Json?           @map("advisory_json")
+  requestId          String?         @map("request_id")
+  createdAt          DateTime        @default(now()) @map("created_at")
+
+  creditRequest CreditRequest @relation(fields: [creditRequestId], references: [id], onDelete: Cascade)
+
+  @@index([creditRequestId, createdAt])
+  @@map("halisi_risk_assessments")
+}
+
+model Credit {
+  id                  String       @id @default(uuid())
+  creditRequestId     String       @unique @map("credit_request_id")
+  userId              String       @map("user_id")
+  partnerName         String       @map("partner_name")
+  principalAmount     Decimal      @db.Decimal(14, 2) @map("principal_amount")
+  interestRatePercent Decimal?     @db.Decimal(6, 2) @map("interest_rate_percent")
+  partnerFeesAmount   Decimal?     @db.Decimal(14, 2) @map("partner_fees_amount")
+  totalRepayable      Decimal      @db.Decimal(14, 2) @map("total_repayable")
+  remainingBalance    Decimal      @db.Decimal(14, 2) @map("remaining_balance")
+  currency            Currency     @default(USD)
+  durationMonths      Int          @map("duration_months")
+  status              CreditStatus @default(ACTIVE)
+  disbursedAt         DateTime?    @map("disbursed_at")
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  creditRequest CreditRequest        @relation(fields: [creditRequestId], references: [id], onDelete: Restrict)
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installments  RepaymentSchedule[]
+
+  @@index([userId, status])
+  @@map("credits")
+}
+
+model RepaymentSchedule {
+  id                String                     @id @default(uuid())
+  creditId          String                     @map("credit_id")
+  installmentNumber Int                        @map("installment_number")
+  dueDate           DateTime                   @map("due_date")
+  amountDue         Decimal                    @db.Decimal(14, 2) @map("amount_due")
+  amountPaid        Decimal                    @default(0) @db.Decimal(14, 2) @map("amount_paid")
+  currency          Currency                   @default(USD)
+  status            RepaymentInstallmentStatus @default(UPCOMING)
+  createdAt         DateTime                   @default(now()) @map("created_at")
+  updatedAt         DateTime                   @updatedAt @map("updated_at")
+
+  credit       Credit               @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  transactions PaymentTransaction[]
+
+  @@index([creditId, installmentNumber])
+  @@map("repayment_schedules")
+}
+
+model PaymentTransaction {
+  id               String                   @id @default(uuid())
+  installmentId    String                   @map("installment_id")
+  userId           String                   @map("user_id")
+  idempotencyKey   String                   @unique @map("idempotency_key")
+  amount           Decimal                  @db.Decimal(14, 2)
+  currency         Currency                 @default(USD)
+  partnerReference String?                  @map("partner_reference")
+  status           PaymentTransactionStatus @default(PENDING_CONFIRMATION)
+  confirmedAt      DateTime?                @map("confirmed_at")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+
+  installment RepaymentSchedule @relation(fields: [installmentId], references: [id], onDelete: Restrict)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([installmentId, status])
+  @@map("payment_transactions")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  message   String
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  userId       String?  @map("user_id")
+  action       String
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id")
+  metadataJson Json     @map("metadata_json")
+  ipAddress    String?  @map("ip_address")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@map("audit_logs")
+}

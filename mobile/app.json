@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "FoundCredit",
+    "slug": "foundcredit",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "foundcredit",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#8B1E3F",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "cd.foundcredit.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "FoundCredit utilise votre caméra frontale pour la vérification biométrique sécurisée avec HALISI."
+      }
+    },
+    "android": {
+      "package": "cd.foundcredit.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#8B1E3F"
+      },
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "FoundCredit a besoin d'accéder à la caméra pour enregistrer et vérifier votre visage avec HALISI."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
