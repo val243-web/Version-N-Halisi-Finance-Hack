@@ -1,38 +1,70 @@
 import type { HalisiRiskLevel } from '../types/contracts';
 
-export type HalisiQuestionKey =
-  | 'q001'
-  | 'q002'
-  | 'q003'
-  | 'q004'
-  | 'q005'
-  | 'q006'
-  | 'q007'
-  | 'q008'
-  | 'q009'
-  | 'q010';
+export type HalisiQ001Value = 'less than 12 months' | '12-24 months' | 'Over 24 months';
+export type HalisiQ002Value = 'Owner' | 'Tenant';
+export type HalisiQ003Value =
+  | 'Always repaid on time'
+  | 'Occasional late repayments'
+  | 'Previous default';
+export type HalisiQ004Value =
+  | 'No existing debt'
+  | 'Moderate existing debt'
+  | 'High existing debt';
+export type HalisiQ005Value =
+  | 'Stable throughout the year'
+  | 'Seasonal but predictable'
+  | 'Irregular or unpredictable';
+export type HalisiQ006Value =
+  | 'More than 6 months of expenses'
+  | '1-6 months of expenses'
+  | 'No meaningful reserve';
+export type HalisiQ007Value =
+  | 'Multiple independent income sources'
+  | 'Two income sources'
+  | 'Single income source';
+export type HalisiQ008Value = 'Increasing' | 'Stable' | 'Declining';
+export type HalisiQ009Value =
+  | 'Consistently positive'
+  | 'Variable but generally positive'
+  | 'Frequently negative';
+export type HalisiQ010Value =
+  | 'Diversified customer base'
+  | 'Moderately concentrated'
+  | 'Highly dependent on one or few customers';
 
-export type HalisiAnswers = Record<HalisiQuestionKey, string>;
+export interface HalisiAnswers {
+  q001: HalisiQ001Value;
+  q002: HalisiQ002Value;
+  q003: HalisiQ003Value;
+  q004: HalisiQ004Value;
+  q005: HalisiQ005Value;
+  q006: HalisiQ006Value;
+  q007: HalisiQ007Value;
+  q008: HalisiQ008Value;
+  q009: HalisiQ009Value;
+  q010: HalisiQ010Value;
+}
 
-export interface HalisiQuestionDefinition {
-  key: HalisiQuestionKey;
+export type HalisiQuestionKey = keyof HalisiAnswers;
+
+export interface HalisiQuestionDefinition<K extends HalisiQuestionKey = HalisiQuestionKey> {
+  key: K;
   titleFr: string;
   options: ReadonlyArray<{
     labelFr: string;
-    valueEn: string;
+    valueEn: HalisiAnswers[K];
   }>;
 }
 
 /**
  * Questionnaire officiel HALISI Finance API v1.0
  * Produit fixé : "Small Business Growth" | Devise officielle : "USD"
- * 10 questions exactes (q001..q010). Les libellés UI sont en français,
- * les valeurs envoyées à l'API sont strictement les chaînes anglaises officielles.
+ * 10 questions exactes (q001..q010), 1 option par question, valeurs EN strictes.
  */
 export const HALISI_QUESTIONS: ReadonlyArray<HalisiQuestionDefinition> = [
   {
     key: 'q001',
-    titleFr: "Depuis combien de temps votre entreprise est-elle en activité ?",
+    titleFr: 'Durée du prêt',
     options: [
       { labelFr: 'Moins de 12 mois', valueEn: 'less than 12 months' },
       { labelFr: '12 à 24 mois', valueEn: '12-24 months' },
@@ -41,102 +73,107 @@ export const HALISI_QUESTIONS: ReadonlyArray<HalisiQuestionDefinition> = [
   },
   {
     key: 'q002',
-    titleFr: 'Quel est votre statut de résidence ou de logement ?',
+    titleFr: 'Statut résidentiel',
     options: [
       { labelFr: 'Propriétaire', valueEn: 'Owner' },
       { labelFr: 'Locataire', valueEn: 'Tenant' },
-      { labelFr: 'Logement familial / sans frais', valueEn: 'Family / rent-free' },
     ],
   },
   {
     key: 'q003',
-    titleFr: 'Quel est votre historique de remboursement de dettes ou crédits ?',
+    titleFr: 'Historique de remboursement des prêts',
     options: [
-      { labelFr: 'Toujours remboursé à temps', valueEn: 'Always repaid on time' },
-      { labelFr: 'Retards mineurs occasionnels', valueEn: 'Occasional minor delays' },
-      { labelFr: 'Retards fréquents ou incidents passés', valueEn: 'Frequent delays or past defaults' },
-      { labelFr: 'Aucun historique de crédit', valueEn: 'No prior credit history' },
+      { labelFr: 'Toujours remboursés à temps', valueEn: 'Always repaid on time' },
+      { labelFr: 'Retards occasionnels', valueEn: 'Occasional late repayments' },
+      { labelFr: 'Défaut de paiement antérieur', valueEn: 'Previous default' },
     ],
   },
   {
     key: 'q004',
-    titleFr: 'Quelle proportion de vos revenus est consacrée aux dettes existantes ?',
+    titleFr: 'Dettes existantes',
     options: [
-      { labelFr: 'Aucune dette existante', valueEn: 'No existing debt' },
-      { labelFr: 'Moins de 25 % des revenus', valueEn: 'Less than 25% of income' },
-      { labelFr: '25 % à 50 % des revenus', valueEn: '25-50% of income' },
-      { labelFr: 'Plus de 50 % des revenus', valueEn: 'Over 50% of income' },
+      { labelFr: 'Aucune dette', valueEn: 'No existing debt' },
+      { labelFr: 'Endettement modéré', valueEn: 'Moderate existing debt' },
+      { labelFr: 'Endettement élevé', valueEn: 'High existing debt' },
     ],
   },
   {
     key: 'q005',
-    titleFr: 'Comment évalueriez-vous la stabilité des revenus de votre activité ?',
+    titleFr: 'Stabilité des revenus',
     options: [
-      { labelFr: 'Stable tout au long de l’année', valueEn: 'Stable throughout the year' },
-      { labelFr: 'Saisonnière mais prévisible', valueEn: 'Seasonal but predictable' },
-      { labelFr: 'Très irrégulière ou imprévisible', valueEn: 'Highly irregular or unpredictable' },
+      { labelFr: "Stables toute l'année", valueEn: 'Stable throughout the year' },
+      { labelFr: 'Saisonniers mais prévisibles', valueEn: 'Seasonal but predictable' },
+      { labelFr: 'Irréguliers ou imprévisibles', valueEn: 'Irregular or unpredictable' },
     ],
   },
   {
     key: 'q006',
-    titleFr: "De combien de mois d'épargne ou de réserve de trésorerie disposez-vous ?",
+    titleFr: "Épargne ou réserve d'urgence",
     options: [
-      { labelFr: 'Plus de 6 mois de charges', valueEn: 'More than 6 months of expenses' },
-      { labelFr: '2 à 6 mois de charges', valueEn: '2-6 months of expenses' },
-      { labelFr: "Moins de 2 mois de charges", valueEn: 'Less than 2 months of expenses' },
-      { labelFr: 'Aucune réserve financière', valueEn: 'No financial reserves' },
+      { labelFr: 'Plus de 6 mois de dépenses', valueEn: 'More than 6 months of expenses' },
+      { labelFr: '1 à 6 mois de dépenses', valueEn: '1-6 months of expenses' },
+      { labelFr: 'Pas de réserve significative', valueEn: 'No meaningful reserve' },
     ],
   },
   {
     key: 'q007',
-    titleFr: 'Vos sources de revenus sont-elles diversifiées ?',
+    titleFr: 'Diversification des revenus',
     options: [
-      { labelFr: 'Plusieurs sources de revenus indépendantes', valueEn: 'Multiple independent income sources' },
-      { labelFr: 'Activité principale avec revenu complémentaire', valueEn: 'Primary business with secondary income' },
-      { labelFr: 'Une seule source de revenus', valueEn: 'Single income source only' },
+      { labelFr: 'Plusieurs sources indépendantes', valueEn: 'Multiple independent income sources' },
+      { labelFr: 'Deux sources de revenus', valueEn: 'Two income sources' },
+      { labelFr: 'Une seule source de revenus', valueEn: 'Single income source' },
     ],
   },
   {
     key: 'q008',
-    titleFr: 'Quelle est la tendance de votre chiffre d’affaires sur les 6 derniers mois ?',
+    titleFr: "Évolution du chiffre d'affaires",
     options: [
       { labelFr: 'En hausse', valueEn: 'Increasing' },
       { labelFr: 'Stable', valueEn: 'Stable' },
-      { labelFr: 'En baisse', valueEn: 'Decreasing' },
+      { labelFr: 'En baisse', valueEn: 'Declining' },
     ],
   },
   {
     key: 'q009',
-    titleFr: 'Quel est le niveau de rentabilité (bénéfice net) de votre entreprise ?',
+    titleFr: "Flux de trésorerie d'exploitation",
     options: [
-      { labelFr: 'Toujours positif', valueEn: 'Consistently positive' },
-      { labelFr: 'À l’équilibre / marge variable', valueEn: 'Break-even / variable margins' },
-      { labelFr: 'Actuellement déficitaire', valueEn: 'Currently operating at a loss' },
+      { labelFr: 'Toujours positifs', valueEn: 'Consistently positive' },
+      { labelFr: 'Variables mais généralement positifs', valueEn: 'Variable but generally positive' },
+      { labelFr: 'Souvent négatifs', valueEn: 'Frequently negative' },
     ],
   },
   {
     key: 'q010',
-    titleFr: 'Comment est structurée votre base de clients ?',
+    titleFr: 'Concentration de la clientèle',
     options: [
       { labelFr: 'Clientèle diversifiée', valueEn: 'Diversified customer base' },
-      { labelFr: 'Concentration modérée', valueEn: 'Moderate customer concentration' },
-      { labelFr: 'Très dépendante d’un ou de quelques clients', valueEn: 'Highly dependent on one or few customers' },
+      { labelFr: 'Clientèle modérément concentrée', valueEn: 'Moderately concentrated' },
+      {
+        labelFr: 'Forte dépendance à un ou quelques clients',
+        valueEn: 'Highly dependent on one or few customers',
+      },
     ],
   },
 ];
 
-export const INITIAL_HALISI_ANSWERS: HalisiAnswers = {
-  q001: 'less than 12 months',
-  q002: 'Tenant',
-  q003: 'No prior credit history',
-  q004: 'No existing debt',
-  q005: 'Stable throughout the year',
-  q006: '2-6 months of expenses',
-  q007: 'Primary business with secondary income',
-  q008: 'Increasing',
-  q009: 'Consistently positive',
-  q010: 'Diversified customer base',
-};
+export const REQUIRED_HALISI_KEYS: ReadonlyArray<HalisiQuestionKey> = [
+  'q001',
+  'q002',
+  'q003',
+  'q004',
+  'q005',
+  'q006',
+  'q007',
+  'q008',
+  'q009',
+  'q010',
+];
+
+export function isHalisiAnswersComplete(
+  answers: Partial<HalisiAnswers>
+): answers is HalisiAnswers {
+  return REQUIRED_HALISI_KEYS.every((key) => Boolean(answers[key]));
+}
 
 export const HALISI_MANDATORY_DISCLAIMER =
   'Cette évaluation est indicative. Elle ne constitue ni une approbation ni un refus de prêt.';
@@ -148,12 +185,12 @@ export function getHalisiRiskDisplay(risk: HalisiRiskLevel | string | undefined)
 } {
   switch (risk) {
     case 'low':
-      return { labelFr: 'Risque faible', color: '#10B981', bgColor: '#ECFDF5' };
+      return { labelFr: 'Faible', color: '#10B981', bgColor: '#ECFDF5' };
     case 'medium':
-      return { labelFr: 'Risque moyen', color: '#F59E0B', bgColor: '#FFFBEB' };
+      return { labelFr: 'Moyen', color: '#F59E0B', bgColor: '#FFFBEB' };
     case 'high':
-      return { labelFr: 'Risque élevé', color: '#DC2626', bgColor: '#FEF2F2' };
+      return { labelFr: 'Élevé', color: '#DC2626', bgColor: '#FEF2F2' };
     default:
-      return { labelFr: 'Évaluation indicative', color: '#8B1E3F', bgColor: '#FAF4F5' };
+      return { labelFr: 'Indicatif', color: '#8B1E3F', bgColor: '#FAF4F5' };
   }
 }

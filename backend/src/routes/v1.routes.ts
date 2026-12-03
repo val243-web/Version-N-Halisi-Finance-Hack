@@ -30,6 +30,7 @@ v1Router.get('/health', (_req, res) => {
 v1Router.post('/auth/register', authLimiter, authController.register);
 v1Router.post('/auth/login', authLimiter, authController.login);
 v1Router.post('/auth/verify-otp', authLimiter, authController.verifyOtp);
+v1Router.post('/auth/resend-otp', authLimiter, authController.resendOtp);
 v1Router.post('/auth/refresh', authController.refresh);
 v1Router.post('/auth/logout', authController.logout);
 v1Router.post('/auth/recover/request', authLimiter, authController.requestRecovery);

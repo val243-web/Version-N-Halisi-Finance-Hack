@@ -63,40 +63,35 @@ export default function EvaluationResultScreen() {
               {assessment ? (
                 <View style={[styles.riskBadge, { backgroundColor: riskDisplay.bgColor }]}>
                   <Text style={[styles.riskText, { color: riskDisplay.color }]}>
-                    {riskDisplay.labelFr}
+                    Niveau de risque : {riskDisplay.labelFr}
                   </Text>
                 </View>
               ) : null}
             </Card>
 
-            {/* Mandatory Non-Decision Indicative Notice */}
+            {/* Disclaimer officiel permanent et obligatoire */}
             <View style={styles.disclaimerBox}>
               <Info size={18} color={Colors.primary} style={{ marginTop: 2 }} />
-              <Text style={styles.disclaimerText}>
-                {assessment?.indicativeNotice || HALISI_MANDATORY_DISCLAIMER}
-              </Text>
+              <Text style={styles.disclaimerText}>{HALISI_MANDATORY_DISCLAIMER}</Text>
             </View>
 
             {assessment ? (
               <Card style={{ gap: 12 }}>
                 <View style={styles.metricRow}>
-                  <Text style={styles.metricLabel}>Niveau de risque initial (HALISI)</Text>
-                  <Text style={styles.metricValue}>
-                    {getHalisiRiskDisplay(assessment.riskLevel).labelFr}
-                  </Text>
-                </View>
-                <View style={styles.metricRow}>
                   <Text style={styles.metricLabel}>Niveau de risque final</Text>
-                  <Text style={styles.metricValue}>{riskDisplay.labelFr}</Text>
-                </View>
-                <View style={styles.metricRow}>
-                  <Text style={styles.metricLabel}>Taux d’intérêt indicatif</Text>
-                  <Text style={[styles.metricValue, { color: Colors.primary }]}>
-                    {assessment.final_interest_rate !== null
-                      ? `${assessment.final_interest_rate} % (indicatif)`
-                      : 'Non communiqué'}
+                  <Text style={[styles.metricValue, { color: riskDisplay.color }]}>
+                    {riskDisplay.labelFr}
                   </Text>
                 </View>
+
+                {assessment.final_interest_rate !== null ? (
+                  <View style={styles.metricRow}>
+                    <Text style={styles.metricLabel}>Taux indicatif</Text>
+                    <Text style={[styles.metricValue, { color: Colors.primary }]}>
+                      Taux indicatif : {assessment.final_interest_rate} %
+                    </Text>
+                  </View>
+                ) : null}
 
                 {assessment.decision_reason ? (
                   <View style={styles.subBlock}>
@@ -115,25 +110,14 @@ export default function EvaluationResultScreen() {
                     </Text>
                   </View>
                 ) : null}
-
-                {assessment.application ? (
-                  <View style={styles.subBlock}>
-                    <Text style={styles.subTitle}>Résumé dossier transmis</Text>
-                    <Text style={styles.subBody}>
-                      Produit :{' '}
-                      {String(assessment.application.product ?? assessment.productName ?? 'Small Business Growth')}
-                      {' · '}Devise : USD
-                    </Text>
-                  </View>
-                ) : null}
               </Card>
             ) : null}
 
             <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <ShieldCheck size={20} color={Colors.success} />
               <Text style={styles.partnerNote}>
-                Votre dossier complet peut désormais être examiné par un établissement financier
-                partenaire habilité.
+                Données financières fictives saisies dans le cadre de la démonstration hackathon.
+                Seul un établissement partenaire habilité émet une décision finale.
               </Text>
             </Card>
 

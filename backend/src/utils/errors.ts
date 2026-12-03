@@ -73,6 +73,7 @@ export function errorHandler(
         code: err.code,
         message: err.message,
         requestId: err.requestId,
+        request_id: err.requestId,
         details: err.details,
       },
     });

@@ -21,11 +21,19 @@ import { useAuthStore } from '../../src/store/authStore';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
 import type { CurrencyCode } from '../../src/types/contracts';
 
+const rdcPhoneRegex = /^(?:\+243|0)[0-9]{9}$/;
+
 const registerSchema = z
   .object({
     fullName: z.string().trim().min(2, 'Nom complet requis (2 caractères min.).'),
-    phone: z.string().trim().regex(/^\+?[0-9]{8,15}$/, 'Numéro de téléphone invalide.'),
-    email: z.string().trim().email('Adresse e-mail invalide.').optional().or(z.literal('')),
+    phone: z
+      .string()
+      .trim()
+      .transform((v) => v.replace(/\s+/g, ''))
+      .refine((v) => rdcPhoneRegex.test(v), {
+        message: 'Numéro RDC invalide (+243XXXXXXXXX ou 0XXXXXXXXX).',
+      }),
+    email: z.string().trim().email('Adresse e-mail valide obligatoire.'),
     password: z.string().min(8, '8 caractères minimum.'),
     confirmPassword: z.string().min(8, 'Confirmation requise.'),
     preferredCurrency: z.enum(['USD', 'CDF']),
@@ -74,8 +82,8 @@ export default function RegisterScreen() {
       router.replace({
         pathname: '/(auth)/otp',
         params: {
-          phone: values.phone,
-          preview: data.devOtpPreview ?? '',
+          phone: data.user.phone,
+          email: data.user.email ?? values.email,
         },
       });
     } catch (err) {
@@ -100,7 +108,7 @@ export default function RegisterScreen() {
             <FoundCreditLogo variant="bordeaux" size="sm" />
             <Text style={styles.title}>Créer un compte</Text>
             <Text style={styles.subtitle}>
-              Démarrez votre accompagnement entrepreneurial FoundCredit.
+              Un code à 6 chiffres sera envoyé à votre adresse e-mail pour confirmer votre compte.
             </Text>
           </View>
 
@@ -130,8 +138,8 @@ export default function RegisterScreen() {
               name="phone"
               render={({ field: { onChange, value } }) => (
                 <FormField
-                  label="Téléphone mobile"
-                  placeholder="+243970000000"
+                  label="Téléphone mobile (RDC)"
+                  placeholder="+243970000000 ou 0970000000"
                   keyboardType="phone-pad"
                   value={value}
                   onChangeText={onChange}
@@ -145,7 +153,7 @@ export default function RegisterScreen() {
               name="email"
               render={({ field: { onChange, value } }) => (
                 <FormField
-                  label="E-mail (optionnel)"
+                  label="Adresse e-mail (obligatoire)"
                   placeholder="jean@exemple.cd"
                   keyboardType="email-address"
                   autoCapitalize="none"
@@ -157,7 +165,7 @@ export default function RegisterScreen() {
             />
 
             <View style={{ gap: 6 }}>
-              <Text style={styles.label}>Devise d’affichage préférée</Text>
+              <Text style={styles.label}>Devise d’affichage du tableau de bord</Text>
               <View style={styles.currencyRow}>
                 {(['USD', 'CDF'] as CurrencyCode[]).map((curr) => (
                   <Pressable
@@ -252,10 +260,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
-  currencyChipActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySoft,
-  },
+  currencyChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primarySoft },
   currencyChipText: { fontFamily: Fonts.medium, fontSize: 12, color: Colors.text },
   currencyChipTextActive: { fontFamily: Fonts.bold, color: Colors.primary },
 });

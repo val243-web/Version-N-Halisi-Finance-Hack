@@ -1,14 +1,31 @@
 import { z } from 'zod';
 
-const phoneRegex = /^\+?[0-9]{8,15}$/;
+const rdcPhoneRegex = /^(?:\+243|0)[0-9]{9}$/;
+
+export function normalizeRdcPhone(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  if (cleaned.startsWith('0') && cleaned.length === 10) {
+    return `+243${cleaned.slice(1)}`;
+  }
+  return cleaned;
+}
+
+const rdcPhoneSchema = z
+  .string()
+  .trim()
+  .transform((val) => val.replace(/\s+/g, ''))
+  .refine((val) => rdcPhoneRegex.test(val), {
+    message: 'Numéro de téléphone RDC invalide (+243XXXXXXXXX ou 0XXXXXXXXX).',
+  })
+  .transform(normalizeRdcPhone);
 
 export const registerDto = z
   .object({
-    fullName: z.string().trim().min(2).max(120),
-    phone: z.string().trim().regex(phoneRegex, 'Numéro de téléphone invalide.'),
-    email: z.string().trim().email('Adresse e-mail invalide.').optional().or(z.literal('')),
+    fullName: z.string().trim().min(2, 'Nom complet requis (2 caractères min.).').max(120),
+    phone: rdcPhoneSchema,
+    email: z.string().trim().email('Adresse e-mail valide requise.'),
     password: z.string().min(8, 'Mot de passe de 8 caractères minimum.').max(128),
-    confirmPassword: z.string().min(8),
+    confirmPassword: z.string().min(8, 'Confirmation requise.'),
     preferredCurrency: z.enum(['USD', 'CDF']).default('USD'),
   })
   .refine((d) => d.password === d.confirmPassword, {
@@ -17,13 +34,18 @@ export const registerDto = z
   });
 
 export const loginDto = z.object({
-  phone: z.string().trim().regex(phoneRegex, 'Numéro de téléphone invalide.'),
+  phone: rdcPhoneSchema,
   password: z.string().min(1, 'Veuillez saisir votre mot de passe.'),
 });
 
 export const verifyOtpDto = z.object({
-  phone: z.string().trim().regex(phoneRegex),
+  phone: rdcPhoneSchema,
   code: z.string().trim().regex(/^[0-9]{6}$/, 'Code OTP à 6 chiffres requis.'),
+  purpose: z.enum(['REGISTER', 'RECOVER']).default('REGISTER'),
+});
+
+export const resendOtpDto = z.object({
+  phone: rdcPhoneSchema,
   purpose: z.enum(['REGISTER', 'RECOVER']).default('REGISTER'),
 });
 
@@ -62,22 +84,21 @@ export const createProjectDto = z
   );
 
 export const requestRecoveryDto = z.object({
-  phone: z.string().trim().regex(phoneRegex, 'Numéro de téléphone invalide.'),
+  phone: rdcPhoneSchema,
 });
 
 export const resetPasswordDto = z.object({
-  phone: z.string().trim().regex(phoneRegex, 'Numéro de téléphone invalide.'),
+  phone: rdcPhoneSchema,
   code: z.string().trim().regex(/^[0-9]{6}$/, 'Code OTP à 6 chiffres requis.'),
   newPassword: z.string().min(8, 'Mot de passe de 8 caractères minimum.').max(128),
 });
 
 export const updateProfileDto = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
-  email: z.string().trim().email('Adresse e-mail invalide.').optional().or(z.literal('')),
+  email: z.string().trim().email('Adresse e-mail invalide.').optional(),
   preferredCurrency: z.enum(['USD', 'CDF']).optional(),
 });
 
 export const initiateRepaymentDto = z.object({
   amount: z.coerce.number().finite().positive('Le montant doit être positif.').optional(),
 });
-

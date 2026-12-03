@@ -1,23 +1,40 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ShieldCheck } from 'lucide-react-native';
+import { MailCheck } from 'lucide-react-native';
 import { Button, FormField } from '../../src/components/ui/Primitives';
 import { ApiClientError, mobileApi } from '../../src/services/api';
 import { useAuthStore } from '../../src/store/authStore';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
 
+const RESEND_COOLDOWN_SECONDS = 60;
+
 export default function OtpScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ phone?: string; preview?: string }>();
+  const params = useLocalSearchParams<{ phone?: string; email?: string }>();
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
-  const phone = params.phone || user?.phone || '';
 
-  const [code, setCode] = useState(params.preview || '');
+  const phone = params.phone || user?.phone || '';
+  const email = params.email || user?.email || '';
+
+  const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
+  const [infoMessage, setInfoMessage] = useState<string>(
+    "Un code à 6 chiffres vient d'être envoyé à votre adresse e-mail."
+  );
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
   const handleVerify = async () => {
     try {
@@ -35,24 +52,36 @@ export default function OtpScreen() {
     }
   };
 
+  const handleResend = async () => {
+    if (cooldown > 0 || !phone) return;
+    try {
+      setError(null);
+      setResending(true);
+      const res = await mobileApi.resendOtp({ phone, purpose: 'REGISTER' });
+      setInfoMessage(res.message);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Impossible d'envoyer le code pour le moment. Réessayez."
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.iconWrap}>
-          <ShieldCheck size={34} color={Colors.primary} />
+          <MailCheck size={34} color={Colors.primary} />
         </View>
-        <Text style={styles.title}>Validation du numéro</Text>
+        <Text style={styles.title}>Vérification par e-mail</Text>
         <Text style={styles.subtitle}>
-          Saisissez le code à 6 chiffres envoyé au {phone || 'votre numéro'}.
+          {infoMessage}
+          {email ? `\n(${email})` : ''}
         </Text>
-
-        {params.preview ? (
-          <View style={styles.previewBox}>
-            <Text style={styles.previewText}>
-              Code de démonstration (environnement dev) : {params.preview}
-            </Text>
-          </View>
-        ) : null}
 
         {error ? (
           <View style={styles.errorBanner}>
@@ -62,14 +91,33 @@ export default function OtpScreen() {
 
         <FormField
           label="Code OTP à 6 chiffres"
-          placeholder="123456"
+          placeholder="000000"
           keyboardType="number-pad"
           maxLength={6}
           value={code}
           onChangeText={setCode}
+          helperText="Valable 10 minutes. Ne partagez jamais ce code."
         />
 
-        <Button title="Valider le code" loading={loading} onPress={() => void handleVerify()} />
+        <Button
+          title="Valider le code"
+          loading={loading}
+          disabled={code.trim().length !== 6}
+          onPress={() => void handleVerify()}
+        />
+
+        <Button
+          title={
+            cooldown > 0
+              ? `Renvoyer le code (${cooldown} s)`
+              : 'Renvoyer le code'
+          }
+          variant="secondary"
+          loading={resending}
+          disabled={cooldown > 0}
+          onPress={() => void handleResend()}
+        />
+
         <Button
           title="Continuer plus tard"
           variant="ghost"
@@ -100,12 +148,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
   },
-  previewBox: {
-    backgroundColor: Colors.warningSoft,
-    borderRadius: Radii.md,
-    padding: 12,
-  },
-  previewText: { fontFamily: Fonts.semiBold, fontSize: 13, color: Colors.text, textAlign: 'center' },
   errorBanner: {
     backgroundColor: Colors.dangerSoft,
     borderRadius: Radii.md,

@@ -67,6 +67,7 @@ export default function ProfileTab() {
     if (refreshToken) {
       await mobileApi.logout(refreshToken);
     }
+    queryClient.clear();
     await clearSession();
     router.replace('/(auth)/login');
   };

@@ -35,7 +35,8 @@
         {
           "cameraPermission": "FoundCredit a besoin d'accéder à la caméra pour enregistrer et vérifier votre visage avec HALISI."
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true

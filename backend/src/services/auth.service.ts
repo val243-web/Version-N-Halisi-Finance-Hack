@@ -15,6 +15,11 @@ import {
   verifyPassword,
   verifyRefreshToken,
 } from '../utils/crypto.ts';
+import { mailService, type MailService } from './mail.service.ts';
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 
 export async function issueTokenPair(userId: string, phone: string) {
   const tokenId = crypto.randomUUID();
@@ -33,60 +38,68 @@ export async function issueTokenPair(userId: string, phone: string) {
   return { accessToken, refreshToken };
 }
 
-export async function registerUser(input: {
-  fullName: string;
-  phone: string;
-  email?: string;
-  password: string;
-  preferredCurrency: 'USD' | 'CDF';
-}) {
+export async function registerUser(
+  input: {
+    fullName: string;
+    phone: string;
+    email: string;
+    password: string;
+    preferredCurrency: 'USD' | 'CDF';
+  },
+  mailer: MailService = mailService
+) {
   const existingPhone = await prisma.user.findUnique({ where: { phone: input.phone } });
   if (existingPhone) {
     throw new ConflictError('Un compte existe déjà avec ce numéro de téléphone.');
   }
 
-  const normalizedEmail = input.email?.trim() ? input.email.trim().toLowerCase() : null;
-  if (normalizedEmail) {
-    const existingEmail = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-    if (existingEmail) {
-      throw new ConflictError('Cette adresse e-mail est déjà utilisée.');
-    }
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const existingEmail = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  if (existingEmail) {
+    throw new ConflictError('Cette adresse e-mail est déjà utilisée.');
   }
 
   const otpCode = generateOtpCode();
-  const user = await prisma.$transaction(async (tx) => {
-    const created = await tx.user.create({
-      data: {
-        fullName: input.fullName.trim(),
-        phone: input.phone,
-        email: normalizedEmail,
-        passwordHash: hashPassword(input.password),
-        preferredCurrency: input.preferredCurrency,
-      },
-    });
+  const user = await prisma.$transaction(
+    async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          fullName: input.fullName.trim(),
+          phone: input.phone,
+          email: normalizedEmail,
+          passwordHash: hashPassword(input.password),
+          preferredCurrency: input.preferredCurrency,
+        },
+      });
 
-    await tx.otpCode.create({
-      data: {
-        userId: created.id,
-        phone: created.phone,
-        codeHash: hashToken(otpCode),
-        purpose: 'REGISTER',
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-      },
-    });
+      await tx.otpCode.create({
+        data: {
+          userId: created.id,
+          phone: created.phone,
+          codeHash: hashToken(otpCode),
+          purpose: 'REGISTER',
+          attempts: 0,
+          expiresAt: new Date(Date.now() + OTP_TTL_MS),
+        },
+      });
 
-    await tx.notification.create({
-      data: {
-        userId: created.id,
-        type: 'SYSTEM',
-        title: 'Bienvenue sur FoundCredit',
-        message:
-          'Votre compte est prêt. Validez votre numéro et procédez à votre inscription biométrique HALISI.',
-      },
-    });
+      await tx.notification.create({
+        data: {
+          userId: created.id,
+          type: 'SYSTEM',
+          title: 'Bienvenue sur FoundCredit',
+          message:
+            'Votre compte est prêt. Validez votre code reçu par e-mail puis procédez à votre inscription biométrique HALISI.',
+        },
+      });
 
-    return created;
-  });
+      // Si l'envoi Resend échoue, la transaction est annulée : aucun OTP non envoyé n'est persisté.
+      await mailer.sendOtpEmail({ to: normalizedEmail, code: otpCode });
+
+      return created;
+    },
+    { timeout: 15000 }
+  );
 
   const tokens = await issueTokenPair(user.id, user.phone);
   return {
@@ -102,7 +115,7 @@ export async function registerUser(input: {
       createdAt: user.createdAt.toISOString(),
     },
     ...tokens,
-    devOtpPreview: process.env.NODE_ENV !== 'production' ? otpCode : undefined,
+    message: "Un code à 6 chiffres vient d'être envoyé à votre adresse e-mail.",
   };
 }
 
@@ -133,6 +146,66 @@ export async function loginUser(input: { phone: string; password: string }) {
   };
 }
 
+export async function resendOtpCode(
+  input: { phone: string; purpose: 'REGISTER' | 'RECOVER' },
+  mailer: MailService = mailService
+) {
+  const user = await prisma.user.findUnique({ where: { phone: input.phone } });
+  if (!user || !user.email) {
+    throw new AppError(
+      "Aucune adresse e-mail valide n'est associée à ce compte.",
+      400,
+      'EMAIL_REQUIRED'
+    );
+  }
+
+  const latestOtp = await prisma.otpCode.findFirst({
+    where: { userId: user.id, purpose: input.purpose, consumedAt: null },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  if (latestOtp && Date.now() - latestOtp.createdAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
+    const remainingSec = Math.ceil(
+      (OTP_RESEND_COOLDOWN_MS - (Date.now() - latestOtp.createdAt.getTime())) / 1000
+    );
+    throw new AppError(
+      `Veuillez patienter ${remainingSec} secondes avant de demander un nouveau code.`,
+      429,
+      'OTP_COOLDOWN'
+    );
+  }
+
+  const otpCode = generateOtpCode();
+  const recipientEmail = user.email;
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.otpCode.updateMany({
+        where: { userId: user.id, purpose: input.purpose, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+
+      await tx.otpCode.create({
+        data: {
+          userId: user.id,
+          phone: user.phone,
+          codeHash: hashToken(otpCode),
+          purpose: input.purpose,
+          attempts: 0,
+          expiresAt: new Date(Date.now() + OTP_TTL_MS),
+        },
+      });
+
+      await mailer.sendOtpEmail({ to: recipientEmail, code: otpCode });
+    },
+    { timeout: 15000 }
+  );
+
+  return {
+    sent: true,
+    message: "Un code à 6 chiffres vient d'être envoyé à votre adresse e-mail.",
+  };
+}
+
 export async function verifyOtp(input: {
   phone: string;
   code: string;
@@ -149,7 +222,18 @@ export async function verifyOtp(input: {
   if (!otp || otp.expiresAt.getTime() < Date.now()) {
     throw new AppError('Code OTP expiré ou introuvable.', 400, 'OTP_EXPIRED');
   }
+  if (otp.attempts >= OTP_MAX_ATTEMPTS) {
+    throw new AppError(
+      'Nombre maximal de tentatives atteint (5). Veuillez demander un nouveau code.',
+      429,
+      'OTP_MAX_ATTEMPTS'
+    );
+  }
   if (otp.codeHash !== hashToken(input.code)) {
+    await prisma.otpCode.update({
+      where: { id: otp.id },
+      data: { attempts: { increment: 1 } },
+    });
     throw new AppError('Code OTP invalide.', 400, 'OTP_INVALID');
   }
 
@@ -244,31 +328,48 @@ export async function logoutSession(refreshToken: string) {
   return { loggedOut: true };
 }
 
-export async function requestAccountRecovery(phone: string) {
+export async function requestAccountRecovery(
+  phone: string,
+  mailer: MailService = mailService
+) {
   const user = await prisma.user.findUnique({ where: { phone } });
-  if (!user) {
-    // Generic response to avoid phone enumeration
+  if (!user || !user.email) {
     return {
       sent: true,
-      message: 'Si ce numéro est associé à un compte, un code de récupération a été envoyé.',
+      message:
+        'Si ce numéro est associé à un compte vérifié, un code à 6 chiffres a été envoyé à votre adresse e-mail.',
     };
   }
 
   const otpCode = generateOtpCode();
-  await prisma.otpCode.create({
-    data: {
-      userId: user.id,
-      phone: user.phone,
-      codeHash: hashToken(otpCode),
-      purpose: 'RECOVER',
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+  const recipientEmail = user.email;
+
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.otpCode.updateMany({
+        where: { userId: user.id, purpose: 'RECOVER', consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+
+      await tx.otpCode.create({
+        data: {
+          userId: user.id,
+          phone: user.phone,
+          codeHash: hashToken(otpCode),
+          purpose: 'RECOVER',
+          attempts: 0,
+          expiresAt: new Date(Date.now() + OTP_TTL_MS),
+        },
+      });
+
+      await mailer.sendOtpEmail({ to: recipientEmail, code: otpCode });
     },
-  });
+    { timeout: 15000 }
+  );
 
   return {
     sent: true,
-    message: 'Un code de récupération à 6 chiffres a été généré.',
-    devOtpPreview: process.env.NODE_ENV !== 'production' ? otpCode : undefined,
+    message: "Un code à 6 chiffres vient d'être envoyé à votre adresse e-mail.",
   };
 }
 
@@ -288,7 +389,18 @@ export async function resetAccountPassword(input: {
   if (!otp || otp.expiresAt.getTime() < Date.now()) {
     throw new AppError('Code OTP expiré ou introuvable.', 400, 'OTP_EXPIRED');
   }
+  if (otp.attempts >= OTP_MAX_ATTEMPTS) {
+    throw new AppError(
+      'Nombre maximal de tentatives atteint (5). Veuillez demander un nouveau code.',
+      429,
+      'OTP_MAX_ATTEMPTS'
+    );
+  }
   if (otp.codeHash !== hashToken(input.code)) {
+    await prisma.otpCode.update({
+      where: { id: otp.id },
+      data: { attempts: { increment: 1 } },
+    });
     throw new AppError('Code OTP invalide.', 400, 'OTP_INVALID');
   }
 
@@ -338,7 +450,7 @@ export async function updateUserProfile(
     input.email !== undefined
       ? input.email.trim()
         ? input.email.trim().toLowerCase()
-        : null
+        : undefined
       : undefined;
 
   if (normalizedEmail) {
@@ -372,4 +484,3 @@ export async function updateUserProfile(
     createdAt: updated.createdAt.toISOString(),
   };
 }
-

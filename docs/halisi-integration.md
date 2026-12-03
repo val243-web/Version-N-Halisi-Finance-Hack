@@ -21,9 +21,9 @@ FoundCredit intègre les 3 endpoints officiels de **HALISI Finance API v1.0** ex
 ### A. Enrôlement biométrique — `POST /biometric-enrollment`
 - Route passerelle FoundCredit : `POST /api/v1/biometric/enroll`
 - Contraintes respectées côté mobile (`FaceCaptureModal.tsx`) et validateur backend (`biometric.validator.ts`) :
-  - Caméra frontale via `expo-camera`, redimensionnement `640px` et encodage **JPEG** via `expo-image-manipulator`.
+  - Caméra frontale via `expo-camera`, recadrage carré centré puis redimensionnement `640x640` et encodage **JPEG** (`compress: 0.8` puis fallback `0.7` si > 1 Mo) via `expo-image-manipulator`.
   - Base64 standard **sans préfixe** `data:image/jpeg;base64,`.
-  - Vérification des magic bytes JPEG (`FF D8 FF`), rejet PNG/HEIC, limite `8 000 000` caractères.
+  - Vérification des magic bytes JPEG (`FF D8 FF` / préfixe `/9j/`), rejet PNG/HEIC, limite `8 000 000` caractères.
 - Réponse HALISI persistée côté backend : `{ status, identifier, signature }`.
 
 ### B. Vérification biométrique — `POST /biometric-verification`
@@ -48,8 +48,10 @@ FoundCredit intègre les 3 endpoints officiels de **HALISI Finance API v1.0** ex
 
 ## 3. Gestion des erreurs & retries
 
-- `400` : message de validation clair en français.
-- `401` : erreur d'authentification HALISI (aucun retry).
-- `404` : endpoint HALISI introuvable.
-- `422` (`face_not_detected`) : demande immédiate de nouvelle capture faciale.
-- `429` / `502` / `503` / `504` / timeout : maximum 2 retries exponentiels automatiques côté backend, puis message français utilisateur avec conservation du `requestId`.
+- `400` : message de validation clair en français (`invalid_answer`, `invalid_image_format`, `image_too_large`, `invalid_ratio`, etc.), sans retry.
+- `401` : erreur d'authentification HALISI (journalisation technique côté serveur sans fuite de secret, message générique `503` côté client, aucun retry).
+- `404` : endpoint HALISI introuvable, sans retry.
+- `422` (`face_not_detected`) : demande immédiate de nouvelle capture faciale, sans retry.
+- `429` : attente du header `Retry-After` (défaut `2 s`), maximum 2 retries.
+- `500` / `502` / `503` / `504` / timeout (`HALISI_TIMEOUT_MS=15000`) : maximum 2 retries (`400 ms` puis `800 ms`), puis message français utilisateur avec conservation du `requestId` / `request_id`.
+

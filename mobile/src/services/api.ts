@@ -14,6 +14,7 @@ import type {
   ProjectSummary,
   UserProfile,
 } from '../types/contracts';
+import { formatMobileErrorMessage } from '../utils/errors';
 
 const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '') || 'http://10.0.2.2:4000/api/v1';
@@ -77,7 +78,11 @@ apiHttp.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 apiHttp.interceptors.response.use(
   (response) => response,
-  async (error: AxiosError<{ error?: { code?: string; message?: string; requestId?: string } }>) => {
+  async (
+    error: AxiosError<{
+      error?: { code?: string; message?: string; requestId?: string; request_id?: string };
+    }>
+  ) => {
     const originalConfig = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
     if (error.response?.status === 401 && originalConfig && !originalConfig._retry) {
       originalConfig._retry = true;
@@ -89,16 +94,15 @@ apiHttp.interceptors.response.use(
     }
 
     const payload = error.response?.data?.error;
-    const message =
-      payload?.message ||
-      (error.code === 'ECONNABORTED'
-        ? 'Délai de connexion dépassé. Vérifiez votre réseau.'
-        : 'Impossible de joindre le serveur FoundCredit.');
+    const code = payload?.code || (error.response ? 'UNKNOWN_ERROR' : 'NETWORK_ERROR');
+    const requestId = payload?.request_id ?? payload?.requestId;
+    const formatted = formatMobileErrorMessage(code, payload?.message, requestId);
+
     throw new ApiClientError(
-      message,
-      payload?.code || 'NETWORK_ERROR',
+      formatted,
+      code,
       error.response?.status || 502,
-      payload?.requestId
+      requestId
     );
   }
 );
@@ -111,13 +115,13 @@ export const mobileApi = {
   async register(body: {
     fullName: string;
     phone: string;
-    email?: string;
+    email: string;
     password: string;
     confirmPassword: string;
     preferredCurrency: CurrencyCode;
   }) {
     const res = await apiHttp.post<{
-      data: { user: UserProfile; accessToken: string; refreshToken: string; devOtpPreview?: string };
+      data: { user: UserProfile; accessToken: string; refreshToken: string; message: string };
     }>('/auth/register', body);
     return unwrap(res);
   },
@@ -134,9 +138,17 @@ export const mobileApi = {
     return unwrap(res);
   },
 
+  async resendOtp(body: { phone: string; purpose?: 'REGISTER' | 'RECOVER' }) {
+    const res = await apiHttp.post<{ data: { sent: boolean; message: string } }>(
+      '/auth/resend-otp',
+      body
+    );
+    return unwrap(res);
+  },
+
   async requestRecovery(phone: string) {
     const res = await apiHttp.post<{
-      data: { sent: boolean; message: string; devOtpPreview?: string };
+      data: { sent: boolean; message: string };
     }>('/auth/recover/request', { phone });
     return unwrap(res);
   },

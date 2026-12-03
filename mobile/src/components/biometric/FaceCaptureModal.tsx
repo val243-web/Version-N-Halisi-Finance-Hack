@@ -26,12 +26,20 @@ interface FaceCaptureModalProps {
   onSubmitCapture: (payload: { imageBase64Jpeg: string; consentAccepted: boolean }) => Promise<void>;
 }
 
+const MAX_BASE64_CHARS = 8_000_000;
+const MAX_IMAGE_BYTES = 1_048_576; // 1 Mo
+
+function estimateBase64Bytes(base64: string): number {
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  return Math.floor((base64.length * 3) / 4) - padding;
+}
+
 /**
  * Capture faciale native pour HALISI Finance API v1.0
- * - Utilise la caméra frontale via expo-camera
- * - Convertit strictement en JPEG standard Base64 (width 640px, compress 0.82)
- * - Aucun préfixe data:image/jpeg;base64, envoyé au backend
- * - Consentement explicite obligatoire avant capture en mode enrôlement
+ * - Recadrage carré centré (photo.width x photo.height) puis redimensionnement 640x640
+ * - Encodage JPEG (compress 0.80, puis 0.70 si > 1 Mo)
+ * - Base64 brut sans préfixe data:, vérification préfixe JPEG /9j/, <= 8 000 000 caractères
+ * - Consentement explicite obligatoire en mode enroll avec date affichée
  */
 export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
   visible,
@@ -50,9 +58,15 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
   const [base64Jpeg, setBase64Jpeg] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const todayFormatted = new Date().toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
   const handleCapture = async () => {
     if (requireConsent && !consentAccepted) {
-      setLocalError('Veuillez accepter le consentement biométrique avant la capture.');
+      setLocalError('Veuillez cocher la case de consentement biométrique avant la capture.');
       return;
     }
     if (!cameraRef.current) return;
@@ -65,37 +79,62 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
         skipProcessing: false,
       });
 
-      if (!photo?.uri) {
-        setLocalError('Impossible de capturer la photo. Réessayez.');
+      if (!photo?.uri || !photo.width || !photo.height) {
+        setLocalError('Impossible de capturer la photo. Reprenez la photo.');
         return;
       }
 
-      // Redimensionnement strict <= 640px & conversion JPEG Base64 standard pour HALISI
-      const manipulated = await ImageManipulator.manipulateAsync(
-        photo.uri,
-        [{ resize: { width: 640 } }],
-        {
-          compress: 0.82,
-          format: ImageManipulator.SaveFormat.JPEG,
-          base64: true,
-        }
+      // Recadrage carré centré puis redimensionnement strict à 640x640 px
+      const side = Math.min(photo.width, photo.height);
+      const originX = Math.max(0, Math.floor((photo.width - side) / 2));
+      const originY = Math.max(0, Math.floor((photo.height - side) / 2));
+
+      const actions: ImageManipulator.Action[] = [
+        { crop: { originX, originY, width: side, height: side } },
+        { resize: { width: 640, height: 640 } },
+      ];
+
+      let manipulated = await ImageManipulator.manipulateAsync(photo.uri, actions, {
+        compress: 0.8,
+        format: ImageManipulator.SaveFormat.JPEG,
+        base64: true,
+      });
+
+      let cleanBase64 = (manipulated.base64 ?? '').replace(
+        /^data:image\/[a-zA-Z0-9.+-]+;base64,/,
+        ''
       );
 
-      if (!manipulated.base64) {
-        setLocalError('Encodage JPEG impossible. Veuillez reprendre la photo.');
+      // Recompresser à 0.70 si l'image dépasse 1 Mo
+      if (cleanBase64 && estimateBase64Bytes(cleanBase64) > MAX_IMAGE_BYTES) {
+        manipulated = await ImageManipulator.manipulateAsync(photo.uri, actions, {
+          compress: 0.7,
+          format: ImageManipulator.SaveFormat.JPEG,
+          base64: true,
+        });
+        cleanBase64 = (manipulated.base64 ?? '').replace(
+          /^data:image\/[a-zA-Z0-9.+-]+;base64,/,
+          ''
+        );
+      }
+
+      if (!cleanBase64 || !cleanBase64.startsWith('/9j/')) {
+        setLocalError("Le format JPEG de l'image capturée est invalide. Reprenez la photo.");
         return;
       }
 
-      const cleanBase64 = manipulated.base64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
-      if (cleanBase64.length > 8_000_000) {
-        setLocalError("L'image dépasse la taille maximale autorisée par HALISI. Réessayez.");
+      if (
+        cleanBase64.length > MAX_BASE64_CHARS ||
+        estimateBase64Bytes(cleanBase64) > MAX_IMAGE_BYTES
+      ) {
+        setLocalError("L'image dépasse la taille maximale autorisée (1 Mo). Reprenez la photo.");
         return;
       }
 
       setPreviewUri(manipulated.uri);
       setBase64Jpeg(cleanBase64);
     } catch {
-      setLocalError('Erreur caméra lors de la capture. Vérifiez l’éclairage et réessayez.');
+      setLocalError('Erreur caméra lors de la capture. Vérifiez l’éclairage et reprenez la photo.');
     } finally {
       setCapturing(false);
     }
@@ -109,6 +148,10 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
 
   const handleConfirm = async () => {
     if (!base64Jpeg) return;
+    if (requireConsent && !consentAccepted) {
+      setLocalError('Le consentement biométrique explicite est obligatoire.');
+      return;
+    }
     await onSubmitCapture({
       imageBase64Jpeg: base64Jpeg,
       consentAccepted: requireConsent ? consentAccepted : true,
@@ -138,8 +181,8 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
             <ShieldAlert size={44} color={Colors.warning} />
             <Text style={styles.permTitle}>Accès à la caméra requis</Text>
             <Text style={styles.permDesc}>
-              HALISI exige une capture directe de votre visage bien éclairé et centré. Aucune image
-              de galerie n’est envoyée sans votre accord.
+              Un seul visage, de face, bien éclairé et centré. Retirez lunettes de soleil et
+              chapeau.
             </Text>
             <Button title="Autoriser la caméra" onPress={() => void requestPermission()} />
             {permission.canAskAgain === false ? (
@@ -161,8 +204,8 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
                   {consentAccepted ? <CheckCircle2 size={16} color={Colors.white} /> : null}
                 </View>
                 <Text style={styles.consentText}>
-                  J’accepte le traitement sécurisé de ma photo faciale par HALISI pour la
-                  vérification de mon identité dans le cadre de FoundCredit.
+                  J’accepte explicitement le traitement de ma photo faciale par HALISI pour vérifier
+                  mon identité sur FoundCredit (date d’acceptation enregistrée : {todayFormatted}).
                 </Text>
               </Pressable>
             ) : null}
@@ -171,17 +214,16 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
               {previewUri ? (
                 <Image source={{ uri: previewUri }} style={styles.camera} resizeMode="cover" />
               ) : (
-                <CameraView
-                  ref={cameraRef}
-                  style={styles.camera}
-                  facing="front"
-                />
+                <CameraView ref={cameraRef} style={styles.camera} facing="front" />
               )}
-              <View pointerEvents="none" style={styles.ovalGuide} />
+              <View pointerEvents="none" style={styles.squareGuide}>
+                <View style={styles.ovalGuide} />
+              </View>
             </View>
 
             <Text style={styles.guidanceText}>
-              Placez un seul visage bien éclairé au centre du cadre, sans lunettes de soleil.
+              Un seul visage, de face, bien éclairé et centré. Retirez lunettes de soleil et
+              chapeau.
             </Text>
 
             {displayError ? (
@@ -202,7 +244,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
               ) : (
                 <View style={styles.confirmActions}>
                   <Button
-                    title="Reprendre"
+                    title="Reprendre la photo"
                     variant="secondary"
                     disabled={busy}
                     onPress={handleResetCapture}
@@ -213,7 +255,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
                     title={mode === 'enroll' ? 'Valider l’inscription' : 'Vérifier avec HALISI'}
                     loading={busy}
                     onPress={() => void handleConfirm()}
-                    style={{ flex: 1.3 }}
+                    style={{ flex: 1.2 }}
                   />
                 </View>
               )}
@@ -226,10 +268,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
 };
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  root: { flex: 1, backgroundColor: Colors.background },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -240,30 +279,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
-  headerTitle: {
-    fontFamily: Fonts.bold,
-    fontSize: 16,
-    color: Colors.text,
-  },
-  closeBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  centerBox: {
-    flex: 1,
-    padding: Spacing.xxl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 14,
-  },
-  permTitle: {
-    fontFamily: Fonts.bold,
-    fontSize: 18,
-    color: Colors.text,
-    textAlign: 'center',
-  },
+  headerTitle: { fontFamily: Fonts.bold, fontSize: 16, color: Colors.text },
+  closeBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  centerBox: { flex: 1, padding: Spacing.xxl, alignItems: 'center', justifyContent: 'center', gap: 14 },
+  permTitle: { fontFamily: Fonts.bold, fontSize: 18, color: Colors.text, textAlign: 'center' },
   permDesc: {
     fontFamily: Fonts.regular,
     fontSize: 13,
@@ -271,11 +290,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
   },
-  body: {
-    flex: 1,
-    padding: Spacing.lg,
-    gap: 14,
-  },
+  body: { flex: 1, padding: Spacing.lg, gap: 12 },
   consentBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -286,10 +301,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     padding: 12,
   },
-  consentBoxActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySoft,
-  },
+  consentBoxActive: { borderColor: Colors.primary, backgroundColor: Colors.primarySoft },
   checkbox: {
     width: 22,
     height: 22,
@@ -300,44 +312,37 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 2,
   },
-  checkboxChecked: {
-    backgroundColor: Colors.primary,
-  },
-  consentText: {
-    flex: 1,
-    fontFamily: Fonts.regular,
-    fontSize: 12,
-    color: Colors.text,
-    lineHeight: 17,
-  },
+  checkboxChecked: { backgroundColor: Colors.primary },
+  consentText: { flex: 1, fontFamily: Fonts.regular, fontSize: 12, color: Colors.text, lineHeight: 17 },
   cameraFrame: {
-    flex: 1,
-    minHeight: 280,
+    width: '100%',
+    aspectRatio: 1,
+    maxHeight: 340,
+    alignSelf: 'center',
     borderRadius: Radii.xl,
     overflow: 'hidden',
     backgroundColor: '#111827',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  camera: {
-    width: '100%',
-    height: '100%',
+  camera: { width: '100%', height: '100%' },
+  squareGuide: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.45)',
+    borderRadius: Radii.xl,
   },
   ovalGuide: {
-    position: 'absolute',
-    width: 210,
-    height: 265,
-    borderRadius: 130,
+    width: 195,
+    height: 235,
+    borderRadius: 120,
     borderWidth: 2.5,
     borderColor: Colors.white,
     borderStyle: 'dashed',
   },
-  guidanceText: {
-    fontFamily: Fonts.medium,
-    fontSize: 12,
-    color: Colors.textMuted,
-    textAlign: 'center',
-  },
+  guidanceText: { fontFamily: Fonts.medium, fontSize: 12, color: Colors.textMuted, textAlign: 'center' },
   errorBanner: {
     backgroundColor: Colors.dangerSoft,
     borderWidth: 1,
@@ -345,17 +350,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     padding: 12,
   },
-  errorBannerText: {
-    fontFamily: Fonts.medium,
-    fontSize: 13,
-    color: Colors.danger,
-    textAlign: 'center',
-  },
-  actions: {
-    paddingBottom: Spacing.sm,
-  },
-  confirmActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
+  errorBannerText: { fontFamily: Fonts.medium, fontSize: 13, color: Colors.danger, textAlign: 'center' },
+  actions: { paddingBottom: Spacing.sm },
+  confirmActions: { flexDirection: 'row', gap: 10 },
 });

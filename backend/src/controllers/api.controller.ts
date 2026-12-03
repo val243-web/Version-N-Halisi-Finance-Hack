@@ -11,6 +11,7 @@ import {
   logoutSession,
   registerUser,
   requestAccountRecovery,
+  resendOtpCode,
   resetAccountPassword,
   rotateRefreshToken,
   updateUserProfile,
@@ -42,6 +43,7 @@ import {
   refreshTokenDto,
   registerDto,
   requestRecoveryDto,
+  resendOtpDto,
   resetPasswordDto,
   updateProfileDto,
   verifyOtpDto,
@@ -71,6 +73,15 @@ export const authController = {
     try {
       const dto = parseBody(verifyOtpDto, req.body);
       const result = await verifyOtp(dto);
+      sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  },
+  async resendOtp(req: Request, res: Response, next: NextFunction) {
+    try {
+      const dto = parseBody(resendOtpDto, req.body);
+      const result = await resendOtpCode(dto);
       sendSuccess(res, result);
     } catch (err) {
       next(err);
@@ -234,10 +245,9 @@ export const projectsController = {
 
       const ai = new GoogleGenAI({
         apiKey: env.geminiApiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-flash',
         contents: `Projet: ${project.name} (${project.sector}, ${project.location}). Financement recherché: ${fin?.requestedFinancing} ${fin?.currency}. Revenus/mois: ${fin?.projectedMonthlyRevenue}. Dépenses/mois: ${fin?.projectedMonthlyExpenses}. Question: ${question}`,
         config: {
           systemInstruction:

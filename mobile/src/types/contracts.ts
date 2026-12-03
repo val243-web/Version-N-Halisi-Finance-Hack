@@ -65,6 +65,7 @@ export interface HalisiAssessmentResult {
   currency?: string;
   riskLevel: HalisiRiskLevel;
   final_risk_level: HalisiRiskLevel;
+  raw_final_risk_level?: string;
   final_interest_rate: number | null;
   decision_reason: string | null;
   application: Record<string, unknown> | null;

@@ -51,7 +51,11 @@ export const halisiAnswersSchema = z
 export const createCreditAssessmentRequestDto = z.object({
   projectId: z.string().uuid('Identifiant de projet invalide.'),
   biometricVerificationId: z.string().uuid('Identifiant de vérification biométrique invalide.'),
-  currency: z.literal(HALISI_OFFICIAL_CURRENCY).default(HALISI_OFFICIAL_CURRENCY),
+  currency: z
+    .literal(HALISI_OFFICIAL_CURRENCY, {
+      errorMap: () => ({ message: 'Seule la devise USD est acceptée (invalid_currency).' }),
+    })
+    .default(HALISI_OFFICIAL_CURRENCY),
   loan_amount: z
     .number({ invalid_type_error: 'Le montant du prêt doit être un nombre.' })
     .finite('Le montant du prêt doit être un nombre fini.')
@@ -60,7 +64,7 @@ export const createCreditAssessmentRequestDto = z.object({
     .number({ invalid_type_error: 'Le revenu annuel doit être un nombre.' })
     .finite('Le revenu annuel doit être un nombre fini.')
     .positive('Le revenu annuel en USD doit être strictement positif.'),
-  purpose: z.string().trim().min(5, 'Veuillez préciser le motif du financement.').max(500),
+  purpose: z.string().trim().min(5, 'Veuillez préciser le motif du financement (5 caractères min.).').max(500),
   answers: halisiAnswersSchema,
 });
 

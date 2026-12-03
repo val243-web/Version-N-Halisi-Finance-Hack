@@ -20,7 +20,7 @@ import {
 } from '../../src/components/ui/Primitives';
 import {
   HALISI_QUESTIONS,
-  INITIAL_HALISI_ANSWERS,
+  isHalisiAnswersComplete,
   type HalisiAnswers,
   type HalisiQuestionKey,
 } from '../../src/constants/halisiQuestionnaire';
@@ -28,9 +28,11 @@ import { ApiClientError, mobileApi } from '../../src/services/api';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
 
 /**
- * Demande de crédit avec intégration officielle HALISI Finance API v1.0
- * Règle fondamentale : la progression vers la demande de crédit est STRICTEMENT bloquée
- * tant que /biometric/verify ne retourne pas match === true.
+ * Demande de crédit conforme au Guide HALISI Finance API v1.0 :
+ * Parcours obligatoire :
+ *  1) Choix du projet
+ *  2) Capture de vérification faciale (POST /biometric/verify avec { image })
+ *  3) Seulement si match === true : montants USD + 10 questions q001..q010 + POST /credit-requests/assess
  */
 export default function NewCreditRequestScreen() {
   const router = useRouter();
@@ -38,16 +40,18 @@ export default function NewCreditRequestScreen() {
   const params = useLocalSearchParams<{ projectId?: string }>();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(params.projectId ?? '');
+
   const [captureModalOpen, setCaptureModalOpen] = useState(false);
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [verifiedMatch, setVerifiedMatch] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
-  const [selectedProjectId, setSelectedProjectId] = useState<string>(params.projectId ?? '');
   const [loanAmountUsd, setLoanAmountUsd] = useState(300);
-  const [annualIncomeUsd, setAnnualIncomeUsd] = useState('3600');
+  const [incomePeriod, setIncomePeriod] = useState<'annual' | 'monthly'>('annual');
+  const [incomeInput, setIncomeInput] = useState('3600');
   const [purpose, setPurpose] = useState('Approvisionnement en stock et fonds de roulement');
-  const [answers, setAnswers] = useState<HalisiAnswers>(INITIAL_HALISI_ANSWERS);
+  const [answers, setAnswers] = useState<Partial<HalisiAnswers>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const { data: bioStatus } = useQuery({
@@ -68,10 +72,19 @@ export default function NewCreditRequestScreen() {
         setLoanAmountUsd(Math.max(50, Math.round(fin.requestedFinancing)));
       }
       if (fin && fin.projectedMonthlyRevenue > 0 && fin.currency === 'USD') {
-        setAnnualIncomeUsd(String(Math.round(fin.projectedMonthlyRevenue * 12)));
+        setIncomePeriod('annual');
+        setIncomeInput(String(Math.round(fin.projectedMonthlyRevenue * 12)));
       }
     }
   }, [projects, selectedProjectId]);
+
+  const parsedIncomeRaw = Number(incomeInput.replace(',', '.'));
+  const annualIncomeUsd =
+    Number.isFinite(parsedIncomeRaw) && parsedIncomeRaw > 0
+      ? incomePeriod === 'monthly'
+        ? Math.round(parsedIncomeRaw * 12 * 100) / 100
+        : Math.round(parsedIncomeRaw * 100) / 100
+      : 0;
 
   const verifyMutation = useMutation({
     mutationFn: (imageBase64Jpeg: string) =>
@@ -83,7 +96,6 @@ export default function NewCreditRequestScreen() {
         setVerifyError(null);
         setCaptureModalOpen(false);
       } else {
-        // Strict HALISI blocking rule when match !== true
         setVerifiedMatch(false);
         setVerificationId(null);
         setVerifyError(
@@ -103,17 +115,28 @@ export default function NewCreditRequestScreen() {
     },
   });
 
+  const allAnswered = isHalisiAnswersComplete(answers);
+  const amountsValid =
+    Number.isFinite(loanAmountUsd) &&
+    loanAmountUsd > 0 &&
+    Number.isFinite(annualIncomeUsd) &&
+    annualIncomeUsd > 0 &&
+    purpose.trim().length >= 5;
+
   const assessMutation = useMutation({
     mutationFn: () => {
       if (!verifiedMatch || !verificationId) {
         throw new Error('Vérification biométrique HALISI obligatoire.');
+      }
+      if (!isHalisiAnswersComplete(answers)) {
+        throw new Error('Veuillez répondre aux 10 questions officielles.');
       }
       return mobileApi.assessCreditRequest({
         projectId: selectedProjectId,
         biometricVerificationId: verificationId,
         currency: 'USD',
         loan_amount: loanAmountUsd,
-        annual_income: Number(annualIncomeUsd),
+        annual_income: annualIncomeUsd,
         purpose: purpose.trim(),
         answers,
       });
@@ -127,12 +150,12 @@ export default function NewCreditRequestScreen() {
       setSubmitError(
         err instanceof ApiClientError
           ? err.message
-          : "Erreur lors de l'évaluation HALISI. Vérifiez les champs et réessayez."
+          : "Erreur lors de l'évaluation HALISI. Vérifiez vos réponses et réessayez."
       );
     },
   });
 
-  const setAnswer = (key: HalisiQuestionKey, valueEn: string) => {
+  const setAnswer = (key: HalisiQuestionKey, valueEn: HalisiAnswers[HalisiQuestionKey]) => {
     setAnswers((prev) => ({ ...prev, [key]: valueEn }));
   };
 
@@ -156,10 +179,49 @@ export default function NewCreditRequestScreen() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {step === 1 && (
           <View style={{ gap: 14 }}>
-            <Text style={styles.sectionTitle}>1. Vérification d’identité HALISI</Text>
+            <Text style={styles.sectionTitle}>1. Choix du projet</Text>
             <Text style={styles.subtitle}>
-              Pour protéger votre demande, confirmez votre identité par reconnaissance faciale en
-              direct avant d’accéder au formulaire.
+              Sélectionnez le projet entrepreneurial à évaluer avec HALISI (devise officielle : USD).
+            </Text>
+
+            {projects.length === 0 ? (
+              <Card style={{ gap: 10 }}>
+                <Text style={styles.warnDesc}>
+                  Vous devez d’abord créer un projet entrepreneurial avant de soumettre une demande.
+                </Text>
+                <Button title="Créer un projet" onPress={() => router.push('/projects/create')} />
+              </Card>
+            ) : (
+              projects.map((p) => (
+                <Pressable
+                  key={p.id}
+                  onPress={() => setSelectedProjectId(p.id)}
+                  style={[
+                    styles.projectOption,
+                    selectedProjectId === p.id && styles.projectOptionActive,
+                  ]}
+                >
+                  <Text style={styles.projectOptTitle}>{p.name}</Text>
+                  <Text style={styles.projectOptMeta}>{p.location}</Text>
+                </Pressable>
+              ))
+            )}
+
+            <Button
+              title="Suivant : Vérification faciale"
+              disabled={!selectedProjectId}
+              onPress={() => setStep(2)}
+              iconRight={<ArrowRight size={18} color={Colors.white} />}
+            />
+          </View>
+        )}
+
+        {step === 2 && (
+          <View style={{ gap: 14 }}>
+            <Text style={styles.sectionTitle}>2. Vérification d’identité HALISI</Text>
+            <Text style={styles.subtitle}>
+              Confirmez votre identité par capture faciale en direct avant d’accéder au
+              questionnaire HALISI.
             </Text>
 
             {bioStatus && !bioStatus.enrolled ? (
@@ -188,9 +250,9 @@ export default function NewCreditRequestScreen() {
                 ) : (
                   <>
                     <Camera size={40} color={Colors.primary} />
-                    <Text style={styles.verifiedTitle}>Capture faciale requise</Text>
+                    <Text style={styles.verifiedTitle}>Capture faciale obligatoire</Text>
                     <Text style={styles.verifiedSub}>
-                      Placez votre visage dans le cadre avec un bon éclairage.
+                      Un seul visage, de face, bien éclairé et centré.
                     </Text>
                   </>
                 )}
@@ -202,7 +264,7 @@ export default function NewCreditRequestScreen() {
                 ) : null}
 
                 <Button
-                  title={verifiedMatch ? 'Reprendre une capture' : 'Vérifier mon visage'}
+                  title={verifiedMatch ? 'Reprendre la photo' : 'Vérifier mon visage'}
                   variant={verifiedMatch ? 'secondary' : 'primary'}
                   onPress={() => {
                     setVerifyError(null);
@@ -213,79 +275,8 @@ export default function NewCreditRequestScreen() {
             )}
 
             <Button
-              title="Continuer vers la demande"
+              title="Continuer vers le questionnaire"
               disabled={!verifiedMatch || !verificationId}
-              onPress={() => setStep(2)}
-              iconRight={<ArrowRight size={18} color={Colors.white} />}
-            />
-          </View>
-        )}
-
-        {step === 2 && (
-          <View style={{ gap: 14 }}>
-            <Text style={styles.sectionTitle}>2. Détail du financement (USD)</Text>
-            <View style={styles.infoBox}>
-              <Text style={styles.infoText}>
-                Produit officiel HALISI : « Small Business Growth » · Devise officielle : USD.
-              </Text>
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <Text style={styles.label}>Projet concerné</Text>
-              {projects.length === 0 ? (
-                <Card style={{ gap: 10 }}>
-                  <Text style={styles.warnDesc}>
-                    Créez d’abord un projet entrepreneurial pour soumettre une demande.
-                  </Text>
-                  <Button
-                    title="Créer un projet"
-                    onPress={() => router.push('/projects/create')}
-                  />
-                </Card>
-              ) : (
-                projects.map((p) => (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => setSelectedProjectId(p.id)}
-                    style={[
-                      styles.projectOption,
-                      selectedProjectId === p.id && styles.projectOptionActive,
-                    ]}
-                  >
-                    <Text style={styles.projectOptTitle}>{p.name}</Text>
-                    <Text style={styles.projectOptMeta}>{p.location}</Text>
-                  </Pressable>
-                ))
-              )}
-            </View>
-
-            <AmountStepper
-              label="Montant demandé (USD)"
-              value={loanAmountUsd}
-              step={50}
-              min={50}
-              currencyLabel="$"
-              onChange={setLoanAmountUsd}
-            />
-
-            <FormField
-              label="Revenu annuel estimé de l’activité (USD)"
-              placeholder="3600"
-              keyboardType="numeric"
-              value={annualIncomeUsd}
-              onChangeText={setAnnualIncomeUsd}
-            />
-
-            <FormField
-              label="Motif du financement"
-              placeholder="Achat de marchandises, équipement..."
-              value={purpose}
-              onChangeText={setPurpose}
-            />
-
-            <Button
-              title="Suivant : Questionnaire HALISI"
-              disabled={!selectedProjectId || (Number(annualIncomeUsd) || 0) <= 0 || purpose.trim().length < 3}
               onPress={() => setStep(3)}
               iconRight={<ArrowRight size={18} color={Colors.white} />}
             />
@@ -294,10 +285,81 @@ export default function NewCreditRequestScreen() {
 
         {step === 3 && (
           <View style={{ gap: 16 }}>
-            <Text style={styles.sectionTitle}>3. Questionnaire d’évaluation HALISI</Text>
-            <Text style={styles.subtitle}>
-              Répondez aux 10 questions officielles pour obtenir votre évaluation indicative de
-              risque.
+            <Text style={styles.sectionTitle}>3. Montants (USD) & Questionnaire HALISI</Text>
+            <View style={styles.infoBox}>
+              <Text style={styles.infoText}>
+                Produit officiel HALISI : « Small Business Growth » · Devise unique : USD.
+              </Text>
+            </View>
+
+            <AmountStepper
+              label="Montant du prêt souhaité (USD)"
+              value={loanAmountUsd}
+              step={50}
+              min={50}
+              currencyLabel="USD"
+              onChange={setLoanAmountUsd}
+            />
+
+            <View style={{ gap: 8 }}>
+              <Text style={styles.label}>Saisie du revenu de l’activité (USD)</Text>
+              <View style={styles.periodRow}>
+                <Pressable
+                  onPress={() => setIncomePeriod('annual')}
+                  style={[styles.periodBtn, incomePeriod === 'annual' && styles.periodBtnActive]}
+                >
+                  <Text
+                    style={[
+                      styles.periodText,
+                      incomePeriod === 'annual' && styles.periodTextActive,
+                    ]}
+                  >
+                    Revenu annuel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setIncomePeriod('monthly')}
+                  style={[styles.periodBtn, incomePeriod === 'monthly' && styles.periodBtnActive]}
+                >
+                  <Text
+                    style={[
+                      styles.periodText,
+                      incomePeriod === 'monthly' && styles.periodTextActive,
+                    ]}
+                  >
+                    Revenu mensuel (× 12)
+                  </Text>
+                </Pressable>
+              </View>
+
+              <FormField
+                label={
+                  incomePeriod === 'annual'
+                    ? 'Revenu annuel en USD'
+                    : 'Revenu mensuel en USD'
+                }
+                placeholder={incomePeriod === 'annual' ? '3600' : '300'}
+                keyboardType="numeric"
+                value={incomeInput}
+                onChangeText={setIncomeInput}
+                helperText={`Revenu annuel estimé : ${annualIncomeUsd.toLocaleString('fr-FR')} USD`}
+              />
+            </View>
+
+            <FormField
+              label="Motif du financement (5 caractères min.)"
+              placeholder="Achat de marchandises, équipement..."
+              value={purpose}
+              onChangeText={setPurpose}
+              error={
+                purpose.trim().length > 0 && purpose.trim().length < 5
+                  ? 'Le motif doit contenir au moins 5 caractères.'
+                  : undefined
+              }
+            />
+
+            <Text style={styles.subSectionTitle}>
+              Questions officielles HALISI ({Object.keys(answers).length} / 10)
             </Text>
 
             {HALISI_QUESTIONS.map((q, index) => (
@@ -336,8 +398,9 @@ export default function NewCreditRequestScreen() {
             ) : null}
 
             <Button
-              title="Soumettre ma demande à HALISI"
+              title="Soumettre"
               loading={assessMutation.isPending}
+              disabled={!allAnswered || !amountsValid || !verifiedMatch || !verificationId}
               onPress={() => {
                 setSubmitError(null);
                 assessMutation.mutate();
@@ -375,6 +438,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontFamily: Fonts.bold, fontSize: 16, color: Colors.text },
   scroll: { padding: Spacing.lg, gap: 14, paddingBottom: 36 },
   sectionTitle: { fontFamily: Fonts.bold, fontSize: 18, color: Colors.text },
+  subSectionTitle: { fontFamily: Fonts.bold, fontSize: 15, color: Colors.text, marginTop: 4 },
   subtitle: { fontFamily: Fonts.regular, fontSize: 13, color: Colors.textMuted, lineHeight: 20 },
   warnCard: { backgroundColor: Colors.warningSoft, alignItems: 'center', gap: 10 },
   warnTitle: { fontFamily: Fonts.bold, fontSize: 15, color: Colors.text },
@@ -387,6 +451,19 @@ const styles = StyleSheet.create({
   infoBox: { backgroundColor: Colors.primarySoft, borderRadius: Radii.md, padding: 12 },
   infoText: { fontFamily: Fonts.semiBold, fontSize: 12, color: Colors.primary },
   label: { fontFamily: Fonts.semiBold, fontSize: 13, color: Colors.text },
+  periodRow: { flexDirection: 'row', gap: 8 },
+  periodBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+  },
+  periodBtnActive: { borderColor: Colors.primary, backgroundColor: Colors.primarySoft },
+  periodText: { fontFamily: Fonts.medium, fontSize: 12, color: Colors.text },
+  periodTextActive: { fontFamily: Fonts.bold, color: Colors.primary },
   projectOption: {
     backgroundColor: Colors.white,
     borderWidth: 1,
@@ -406,10 +483,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     backgroundColor: Colors.background,
   },
-  optionBtnSelected: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySoft,
-  },
+  optionBtnSelected: { borderColor: Colors.primary, backgroundColor: Colors.primarySoft },
   optionText: { fontFamily: Fonts.medium, fontSize: 13, color: Colors.text },
   optionTextSelected: { fontFamily: Fonts.bold, color: Colors.primary },
 });

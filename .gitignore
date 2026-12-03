@@ -4,5 +4,16 @@ dist/
 coverage/
 .DS_Store
 *.log
-.env*
+.env
+.env.*
 !.env.example
+.expo/
+.expo-shared/
+data/
+.aistudio/
+backend/dist/
+backend/node_modules/
+mobile/node_modules/
+mobile/.expo/
+mobile/dist-check/
+archive/web-mvp/node_modules/

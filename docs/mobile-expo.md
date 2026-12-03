@@ -4,11 +4,11 @@ Cette documentation décrit la migration complète de FoundCredit vers l'applica
 
 ---
 
-## 1. Structure du monorepo
+## 1. Structure du dépôt
 
-- `backend/` : API REST indépendante `/api/v1`, Prisma ORM (PostgreSQL), passerelle sécurisée HALISI Finance API v1.0, JWT + rotation Refresh Token, chiffrement AES-256-GCM.
-- `mobile/` : Application mobile native React Native + Expo + Expo Router (Android & iOS), React Hook Form + Zod, Zustand + Expo SecureStore, TanStack Query, Expo Camera + ImageManipulator.
-- `src/` + `server.ts` : Version Web MVP initiale conservée intacte sur le port `3000`.
+- `backend/` : API REST indépendante `/api/v1`, Prisma ORM (PostgreSQL), passerelle sécurisée HALISI Finance API v1.0, JWT + rotation Refresh Token, OTP par e-mail via Resend, chiffrement AES-256-GCM.
+- `mobile/` : Application mobile native React Native + Expo SDK 52 + Expo Router (Android & iOS), React Hook Form + Zod, Zustand + Expo SecureStore, TanStack Query, Expo Camera + ImageManipulator (crop carré 640x640 JPEG).
+- `archive/web-mvp/` : Ancien prototype web React/Vite archivé.
 
 ---
 
@@ -20,13 +20,14 @@ Cette documentation décrit la migration complète de FoundCredit vers l'applica
    ```
 2. Renseigner dans `backend/.env` :
    - `DATABASE_URL` (PostgreSQL, ex. `postgresql://postgres:postgres@localhost:5432/foundcredit?schema=public`)
-   - `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (chaînes aléatoires >= 32 caractères)
-   - `BIOMETRIC_ENCRYPTION_KEY` (clé 32 octets / 64 hex)
-   - `HALISI_SUBSCRIPTION_KEY` (clé officielle `Ocp-Apim-Subscription-Key` fournie pour le hackathon)
-   - `GEMINI_API_KEY` (optionnel pour l'assistant budgétaire pédagogique)
+   - `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (chaînes aléatoires >= 64 caractères)
+   - `BIOMETRIC_ENCRYPTION_KEY` (clé 32 octets / exactement 64 caractères hexadécimaux)
+   - `HALISI_SUBSCRIPTION_KEY` (clé officielle `Ocp-Apim-Subscription-Key` fournie par les organisateurs)
+   - `RESEND_API_KEY` et `MAIL_FROM` (envoi des OTP 6 chiffres par e-mail)
+   - `GEMINI_API_KEY` (optionnel pour l'assistant budgétaire pédagogique `gemini-2.5-flash`)
 3. Installer, générer Prisma, migrer et lancer :
    ```bash
-   npm --prefix backend install
+   npm --prefix backend ci
    npm --prefix backend run prisma:generate
    npm --prefix backend run prisma:migrate
    npm --prefix backend run dev
@@ -48,18 +49,17 @@ Cette documentation décrit la migration complète de FoundCredit vers l'applica
    ```
 2. Configurer `EXPO_PUBLIC_API_URL` dans `mobile/.env` :
    - Émulateur Android Studio : `http://10.0.2.2:4000/api/v1`
-   - Téléphone physique (Expo Go sur même Wi-Fi) : `http://<VOTRE_IP_LOCALE>:4000/api/v1`
-   - **Important** : ne placez jamais `HALISI_SUBSCRIPTION_KEY` dans `mobile/.env`.
-3. Installer et vérifier le typage :
+   - Téléphone physique (Expo Go sur même Wi-Fi) : `http://IP_LOCALE_DU_PC:4000/api/v1`
+   - Démo distante HTTPS : `https://URL_PUBLIQUE/api/v1`
+   - **Important** : ne placez jamais de clé secrète (`HALISI_SUBSCRIPTION_KEY`, `RESEND_API_KEY`, `GEMINI_API_KEY`, JWT) dans `mobile/.env`.
+3. Installer et vérifier le typage / compatibilité Expo SDK 52 :
    ```bash
-   npm --prefix mobile install --legacy-peer-deps
+   npm --prefix mobile install
    npm --prefix mobile run lint
    ```
 4. Lancer Expo :
    ```bash
    npm --prefix mobile start
-   # ou directement Android :
-   npm --prefix mobile run android
    ```
 
 ---

@@ -21,7 +21,13 @@ import { useAuthStore } from '../../src/store/authStore';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
 
 const loginSchema = z.object({
-  phone: z.string().trim().regex(/^\+?[0-9]{8,15}$/, 'Numéro de téléphone invalide.'),
+  phone: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/\s+/g, ''))
+    .refine((v) => /^(?:\+243|0)[0-9]{9}$/.test(v), {
+      message: 'Numéro RDC invalide (+243XXXXXXXXX ou 0XXXXXXXXX).',
+    }),
   password: z.string().min(1, 'Veuillez saisir votre mot de passe.'),
 });
 

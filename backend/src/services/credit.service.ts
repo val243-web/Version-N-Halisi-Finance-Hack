@@ -80,6 +80,12 @@ export class CreditAssessmentService {
         data: { consumedForRequestId: creditRequest.id },
       });
 
+      const enrichedApplication = {
+        ...(halisiResult.application ?? { product: HALISI_OFFICIAL_PRODUCT }),
+        raw_final_risk_level: halisiResult.raw_final_risk_level,
+        ...(halisiResult.raw_risk_level ? { raw_risk_level: halisiResult.raw_risk_level } : {}),
+      };
+
       const assessment = await tx.halisiRiskAssessment.create({
         data: {
           creditRequestId: creditRequest.id,
@@ -89,7 +95,7 @@ export class CreditAssessmentService {
           finalRiskLevel: halisiResult.final_risk_level,
           finalInterestRate: halisiResult.final_interest_rate,
           decisionReason: halisiResult.decision_reason,
-          applicationJson: (halisiResult.application ?? null) as Prisma.InputJsonValue,
+          applicationJson: enrichedApplication as Prisma.InputJsonValue,
           advisoryJson: (halisiResult.advisory ?? null) as Prisma.InputJsonValue,
           requestId: halisiResult.requestId ?? null,
         },

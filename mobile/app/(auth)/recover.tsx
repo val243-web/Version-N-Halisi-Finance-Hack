@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
@@ -6,6 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, FormField } from '../../src/components/ui/Primitives';
 import { ApiClientError, mobileApi } from '../../src/services/api';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function RecoverScreen() {
   const router = useRouter();
@@ -16,13 +18,23 @@ export default function RecoverScreen() {
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
   const handleRequest = async () => {
     try {
       setError(null);
       setLoading(true);
       const res = await mobileApi.requestRecovery(phone.trim());
-      setInfo(res.devOtpPreview ? `${res.message} (Dev OTP : ${res.devOtpPreview})` : res.message);
+      setInfo(res.message);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
       setStep('reset');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Erreur réseau.');
@@ -50,14 +62,14 @@ export default function RecoverScreen() {
 
   return (
     <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
           <ArrowLeft size={22} color={Colors.text} />
         </Pressable>
 
         <Text style={styles.title}>Récupération du compte</Text>
         <Text style={styles.subtitle}>
-          Recevez un code OTP sur votre numéro enregistré pour définir un nouveau mot de passe.
+          Un code à 6 chiffres sera envoyé à l’adresse e-mail enregistrée sur votre compte.
         </Text>
 
         {info ? (
@@ -75,14 +87,14 @@ export default function RecoverScreen() {
         {step === 'request' ? (
           <View style={styles.form}>
             <FormField
-              label="Numéro de téléphone"
-              placeholder="+243970000000"
+              label="Numéro de téléphone (RDC)"
+              placeholder="+243970000000 ou 0970000000"
               keyboardType="phone-pad"
               value={phone}
               onChangeText={setPhone}
             />
             <Button
-              title="Envoyer le code de récupération"
+              title="Envoyer le code par e-mail"
               loading={loading}
               onPress={() => void handleRequest()}
             />
@@ -90,8 +102,8 @@ export default function RecoverScreen() {
         ) : (
           <View style={styles.form}>
             <FormField
-              label="Code OTP"
-              placeholder="123456"
+              label="Code OTP reçu par e-mail"
+              placeholder="000000"
               keyboardType="number-pad"
               maxLength={6}
               value={code}
@@ -107,7 +119,14 @@ export default function RecoverScreen() {
             <Button
               title="Réinitialiser le mot de passe"
               loading={loading}
+              disabled={code.trim().length !== 6 || newPassword.length < 8}
               onPress={() => void handleReset()}
+            />
+            <Button
+              title={cooldown > 0 ? `Renvoyer le code (${cooldown} s)` : 'Renvoyer le code'}
+              variant="secondary"
+              disabled={cooldown > 0 || loading}
+              onPress={() => void handleRequest()}
             />
           </View>
         )}
@@ -123,8 +142,8 @@ const styles = StyleSheet.create({
   title: { fontFamily: Fonts.bold, fontSize: 22, color: Colors.text },
   subtitle: { fontFamily: Fonts.regular, fontSize: 13, color: Colors.textMuted, lineHeight: 20 },
   form: { gap: 14, marginTop: 8 },
-  infoBox: { backgroundColor: Colors.warningSoft, borderRadius: Radii.md, padding: 12 },
-  infoText: { fontFamily: Fonts.medium, fontSize: 13, color: Colors.text },
+  infoBox: { backgroundColor: Colors.primarySoft, borderRadius: Radii.md, padding: 12 },
+  infoText: { fontFamily: Fonts.medium, fontSize: 13, color: Colors.primary },
   errorBox: { backgroundColor: Colors.dangerSoft, borderRadius: Radii.md, padding: 12 },
   errorText: { fontFamily: Fonts.medium, fontSize: 13, color: Colors.danger },
 });

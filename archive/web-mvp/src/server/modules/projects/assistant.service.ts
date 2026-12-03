@@ -81,11 +81,6 @@ export async function askProjectAssistant(
   try {
     const ai = new GoogleGenAI({
       apiKey: env.geminiApiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
     });
 
     const systemInstruction = `Tu es l'assistant pédagogique de FoundCredit pour des entrepreneurs en Afrique francophone / RDC.
@@ -113,7 +108,7 @@ Règles strictes :
 Question de l'entrepreneur : ${question}`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         systemInstruction,
