@@ -1,0 +1,45 @@
+export const foundCreditTheme = {
+  colors: {
+    primary: '#8B1E3F',
+    primaryHover: '#731834',
+    primaryTint: '#FAF4F5',
+    white: '#FFFFFF',
+    surfaceLight: '#F8F9FA',
+    success: '#10B981',
+    successTint: '#ECFDF5',
+    accent: '#F59E0B',
+    accentTint: '#FFFBEB',
+    danger: '#DC2626',
+    dangerTint: '#FEF2F2',
+    textPrimary: '#171717',
+    textSecondary: '#777777',
+    border: '#E8E8E8',
+  },
+  typography: {
+    fontFamily: 'Poppins, sans-serif',
+    weights: {
+      regular: 400,
+      medium: 500,
+      semibold: 600,
+      bold: 700,
+    },
+  },
+  spacing: {
+    xs: 4,
+    sm: 8,
+    md: 16,
+    lg: 24,
+    xl: 32,
+  },
+  borderRadius: {
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 20,
+    full: 9999,
+  },
+  shadows: {
+    card: '0 1px 3px rgba(23, 23, 23, 0.04)',
+    nav: '0 -2px 10px rgba(23, 23, 23, 0.05)',
+  },
+} as const;

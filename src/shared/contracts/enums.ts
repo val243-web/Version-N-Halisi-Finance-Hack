@@ -1,0 +1,80 @@
+export enum Currency {
+  USD = 'USD',
+  CDF = 'CDF',
+}
+
+export enum ProjectPathway {
+  WITH_EXISTING_CAPITAL = 'WITH_EXISTING_CAPITAL',
+  WITHOUT_CAPITAL = 'WITHOUT_CAPITAL',
+}
+
+export enum ProjectSector {
+  COMMERCE = 'COMMERCE',
+  AGRICULTURE = 'AGRICULTURE',
+  ARTISANAT = 'ARTISANAT',
+  SERVICES = 'SERVICES',
+  RESTAURATION = 'RESTAURATION',
+  TECHNOLOGIE = 'TECHNOLOGIE',
+  AUTRE = 'AUTRE',
+}
+
+export enum ProjectStatus {
+  DRAFT = 'DRAFT',
+  READY = 'READY',
+  IN_EVALUATION = 'IN_EVALUATION',
+  FUNDED = 'FUNDED',
+  ARCHIVED = 'ARCHIVED',
+}
+
+export enum IdentityVerificationStatus {
+  NOT_STARTED = 'NOT_STARTED',
+  PENDING = 'PENDING',
+  VERIFIED = 'VERIFIED',
+  FAILED = 'FAILED',
+}
+
+export enum CreditRequestStatus {
+  DRAFT = 'DRAFT',
+  SUBMITTED = 'SUBMITTED',
+  UNDER_EVALUATION = 'UNDER_EVALUATION',
+  NEEDS_MORE_INFO = 'NEEDS_MORE_INFO',
+  PARTNER_REVIEW = 'PARTNER_REVIEW',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}
+
+export enum EvaluationFactorCategory {
+  STRENGTH = 'STRENGTH',
+  RISK = 'RISK',
+  MISSING_INFO = 'MISSING_INFO',
+}
+
+export enum CreditStatus {
+  ACTIVE = 'ACTIVE',
+  COMPLETED = 'COMPLETED',
+  DELINQUENT = 'DELINQUENT',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum RepaymentInstallmentStatus {
+  UPCOMING = 'UPCOMING',
+  DUE = 'DUE',
+  PAID = 'PAID',
+  OVERDUE = 'OVERDUE',
+}
+
+export enum PaymentTransactionStatus {
+  INITIATED = 'INITIATED',
+  PENDING_CONFIRMATION = 'PENDING_CONFIRMATION',
+  CONFIRMED = 'CONFIRMED',
+  FAILED = 'FAILED',
+}
+
+export enum NotificationType {
+  IDENTITY = 'IDENTITY',
+  PROJECT = 'PROJECT',
+  CREDIT_REQUEST = 'CREDIT_REQUEST',
+  REPAYMENT_REMINDER = 'REPAYMENT_REMINDER',
+  PAYMENT = 'PAYMENT',
+  SYSTEM = 'SYSTEM',
+}
