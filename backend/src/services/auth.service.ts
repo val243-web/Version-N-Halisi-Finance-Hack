@@ -484,3 +484,23 @@ export async function updateUserProfile(
     createdAt: updated.createdAt.toISOString(),
   };
 }
+
+export async function changeUserPassword(
+  userId: string,
+  input: { currentPassword: string; newPassword: string }
+) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw new NotFoundError('Utilisateur introuvable.');
+
+  if (!verifyPassword(input.currentPassword, user.passwordHash)) {
+    throw new AppError('Le mot de passe actuel est incorrect.', 400, 'INVALID_CURRENT_PASSWORD');
+  }
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: hashPassword(input.newPassword) },
+  });
+
+  return { changed: true };
+}
+

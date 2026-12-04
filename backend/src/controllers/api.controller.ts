@@ -6,6 +6,7 @@ import { parseBody } from '../middlewares/validate.middleware.ts';
 import { prisma } from '../repositories/prisma.ts';
 import { AppError, sendSuccess } from '../utils/errors.ts';
 import {
+  changeUserPassword,
   getUserProfile,
   loginUser,
   logoutSession,
@@ -27,16 +28,22 @@ import {
   markNotificationRead,
 } from '../services/credits.service.ts';
 import {
+  addProjectDocument,
   archiveProject,
   createProject,
+  deleteProjectDocument,
   getProjectById,
   listUserProjects,
+  updateProject,
 } from '../services/projects.service.ts';
 import {
   biometricEnrollmentDto,
   biometricVerificationDto,
 } from '../validators/biometric.validator.ts';
 import {
+  activatePartnerCreditDto,
+  changePasswordDto,
+  createProjectDocumentDto,
   createProjectDto,
   initiateRepaymentDto,
   loginDto,
@@ -46,6 +53,7 @@ import {
   resendOtpDto,
   resetPasswordDto,
   updateProfileDto,
+  updateProjectDto,
   verifyOtpDto,
 } from '../validators/common.validator.ts';
 import { createCreditAssessmentRequestDto } from '../validators/credit.validator.ts';
@@ -118,6 +126,15 @@ export const authController = {
     try {
       const dto = parseBody(resetPasswordDto, req.body);
       const result = await resetAccountPassword(dto);
+      sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  },
+  async changePassword(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const dto = parseBody(changePasswordDto, req.body);
+      const result = await changeUserPassword(req.auth!.userId, dto);
       sendSuccess(res, result);
     } catch (err) {
       next(err);
@@ -228,6 +245,36 @@ export const projectsController = {
       next(err);
     }
   },
+  async update(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const dto = parseBody(updateProjectDto, req.body);
+      const project = await updateProject(req.auth!.userId, String(req.params.id), dto);
+      sendSuccess(res, { project });
+    } catch (err) {
+      next(err);
+    }
+  },
+  async addDocument(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const dto = parseBody(createProjectDocumentDto, req.body);
+      const document = await addProjectDocument(req.auth!.userId, String(req.params.id), dto);
+      sendSuccess(res, { document }, 201);
+    } catch (err) {
+      next(err);
+    }
+  },
+  async removeDocument(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const result = await deleteProjectDocument(
+        req.auth!.userId,
+        String(req.params.id),
+        String(req.params.docId)
+      );
+      sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  },
   async archive(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const result = await archiveProject(req.auth!.userId, String(req.params.id));
@@ -315,6 +362,19 @@ export const creditAssessmentController = {
         String(req.params.id)
       );
       sendSuccess(res, { creditRequest });
+    } catch (err) {
+      next(err);
+    }
+  },
+  async activatePartnerCredit(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const dto = parseBody(activatePartnerCreditDto, req.body ?? {});
+      const result = await creditAssessmentService.activatePartnerCredit(
+        req.auth!.userId,
+        String(req.params.id),
+        dto
+      );
+      sendSuccess(res, result, result.alreadyActivated ? 200 : 201);
     } catch (err) {
       next(err);
     }

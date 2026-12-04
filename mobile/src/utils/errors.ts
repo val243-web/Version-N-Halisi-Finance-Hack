@@ -38,6 +38,16 @@ const ERROR_MESSAGE_MAP: Record<string, string> = {
   OTP_MAX_ATTEMPTS:
     'Nombre maximal de tentatives atteint (5). Veuillez demander un nouveau code.',
   OTP_COOLDOWN: 'Veuillez patienter 60 secondes avant de renvoyer un code.',
+  EMAIL_VERIFICATION_REQUIRED:
+    "Veuillez d'abord vérifier votre adresse e-mail via le code OTP avant d'effectuer cette action.",
+  PARTNER_CREDIT_DECLINED:
+    'Le niveau de risque élevé évalué par HALISI ne permet pas une activation directe sans garanties complémentaires auprès du partenaire.',
+  ASSESSMENT_REQUIRED:
+    "La demande doit d'abord passer l'évaluation indicative HALISI.",
+  INVALID_CURRENT_PASSWORD: 'Le mot de passe actuel saisi est incorrect.',
+  PROJECT_ARCHIVED: 'Ce projet est archivé et ne peut plus être modifié.',
+  INVALID_REPAYMENT_AMOUNT:
+    'Le montant saisi est invalide ou dépasse le solde restant dû sur cette échéance.',
 };
 
 const KNOWN_ERROR_CODES = new Set(Object.keys(ERROR_MESSAGE_MAP));

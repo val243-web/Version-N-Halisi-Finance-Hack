@@ -25,7 +25,13 @@ import {
   type HalisiQuestionKey,
 } from '../../src/constants/halisiQuestionnaire';
 import { ApiClientError, mobileApi } from '../../src/services/api';
+import { useAuthStore } from '../../src/store/authStore';
 import { Colors, Fonts, Radii, Spacing } from '../../src/theme/tokens';
+import {
+  CDF_PER_USD_INDICATIVE,
+  convertToUsdIndicative,
+  formatMoney,
+} from '../../src/utils/format';
 
 /**
  * Demande de crédit conforme au Guide HALISI Finance API v1.0 :
@@ -64,6 +70,11 @@ export default function NewCreditRequestScreen() {
     queryFn: mobileApi.listProjects,
   });
 
+  const user = useAuthStore((s) => s.user);
+  const selectedProject =
+    projects.find((p) => p.id === selectedProjectId) ?? projects[0];
+  const isCdfProject = selectedProject?.financials?.currency === 'CDF';
+
   useEffect(() => {
     const targetProject =
       projects.find((p) => p.id === selectedProjectId) ?? projects[0];
@@ -73,12 +84,17 @@ export default function NewCreditRequestScreen() {
       setSelectedProjectId(targetProject.id);
     }
     const fin = targetProject.financials;
-    if (fin && fin.currency === 'USD' && fin.requestedFinancing > 0) {
-      setLoanAmountUsd(Math.max(50, Math.round(fin.requestedFinancing)));
+    if (fin && fin.requestedFinancing > 0) {
+      const usdLoan = convertToUsdIndicative(fin.requestedFinancing, fin.currency);
+      setLoanAmountUsd(Math.max(50, usdLoan));
     }
-    if (fin && fin.projectedMonthlyRevenue > 0 && fin.currency === 'USD') {
+    if (fin && fin.projectedMonthlyRevenue > 0) {
+      const usdAnnualRevenue = convertToUsdIndicative(
+        fin.projectedMonthlyRevenue * 12,
+        fin.currency
+      );
       setIncomePeriod('annual');
-      setIncomeInput(String(Math.round(fin.projectedMonthlyRevenue * 12)));
+      setIncomeInput(String(Math.max(100, usdAnnualRevenue)));
     }
   }, [projects, selectedProjectId]);
 
@@ -188,6 +204,25 @@ export default function NewCreditRequestScreen() {
               Sélectionnez le projet entrepreneurial à évaluer avec HALISI (devise officielle : USD).
             </Text>
 
+            {user && !user.phoneVerified ? (
+              <Card style={styles.warnCard}>
+                <ShieldAlert size={22} color={Colors.warning} />
+                <Text style={styles.warnTitle}>Vérification e-mail requise</Text>
+                <Text style={styles.warnDesc}>
+                  Validez votre code OTP par e-mail avant de soumettre une demande de financement.
+                </Text>
+                <Button
+                  title="Vérifier mon code OTP"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(auth)/otp',
+                      params: { phone: user.phone, email: user.email ?? '' },
+                    })
+                  }
+                />
+              </Card>
+            ) : null}
+
             {projects.length === 0 ? (
               <Card style={{ gap: 10 }}>
                 <Text style={styles.warnDesc}>
@@ -206,7 +241,12 @@ export default function NewCreditRequestScreen() {
                   ]}
                 >
                   <Text style={styles.projectOptTitle}>{p.name}</Text>
-                  <Text style={styles.projectOptMeta}>{p.location}</Text>
+                  <Text style={styles.projectOptMeta}>
+                    {p.location}
+                    {p.financials
+                      ? ` · Besoin : ${formatMoney(p.financials.requestedFinancing, p.financials.currency)}`
+                      : ''}
+                  </Text>
                 </Pressable>
               ))
             )}
@@ -295,6 +335,15 @@ export default function NewCreditRequestScreen() {
                 Produit officiel HALISI : « Small Business Growth » · Devise unique : USD.
               </Text>
             </View>
+
+            {isCdfProject && selectedProject?.financials ? (
+              <View style={styles.infoBox}>
+                <Text style={styles.infoText}>
+                  Projet budgété en CDF ({formatMoney(selectedProject.financials.requestedFinancing, 'CDF')}) :
+                  montant converti à titre indicatif en USD (1 USD ≈ {CDF_PER_USD_INDICATIVE.toLocaleString('fr-FR')} FC). Ajustez si besoin.
+                </Text>
+              </View>
+            ) : null}
 
             <AmountStepper
               label="Montant du prêt souhaité (USD)"

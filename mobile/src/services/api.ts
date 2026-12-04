@@ -9,6 +9,8 @@ import type {
   DashboardSummary,
   HalisiAssessmentResult,
   NotificationItem,
+  ProjectDocumentCategory,
+  ProjectDocumentItem,
   ProjectPathway,
   ProjectSector,
   ProjectSummary,
@@ -158,6 +160,11 @@ export const mobileApi = {
     return unwrap(res);
   },
 
+  async changePassword(body: { currentPassword: string; newPassword: string }) {
+    const res = await apiHttp.post<{ data: { changed: boolean } }>('/auth/change-password', body);
+    return unwrap(res);
+  },
+
   async logout(refreshToken: string) {
     await apiHttp.post('/auth/logout', { refreshToken }).catch(() => undefined);
   },
@@ -228,6 +235,44 @@ export const mobileApi = {
     return unwrap(res).project;
   },
 
+  async updateProject(
+    id: string,
+    body: Partial<{
+      name: string;
+      pathway: ProjectPathway;
+      sector: ProjectSector;
+      description: string;
+      location: string;
+      targetAudience: string;
+      currency: CurrencyCode;
+      totalProjectCost: number;
+      availableCapital: number;
+      projectedMonthlyRevenue: number;
+      projectedMonthlyExpenses: number;
+    }>
+  ) {
+    const res = await apiHttp.patch<{ data: { project: ProjectSummary } }>(`/projects/${id}`, body);
+    return unwrap(res).project;
+  },
+
+  async addProjectDocument(
+    projectId: string,
+    body: { title: string; category: ProjectDocumentCategory; fileUriOrNote: string }
+  ) {
+    const res = await apiHttp.post<{ data: { document: ProjectDocumentItem } }>(
+      `/projects/${projectId}/documents`,
+      body
+    );
+    return unwrap(res).document;
+  },
+
+  async deleteProjectDocument(projectId: string, docId: string) {
+    const res = await apiHttp.delete<{ data: { deleted: boolean; id: string } }>(
+      `/projects/${projectId}/documents/${docId}`
+    );
+    return unwrap(res);
+  },
+
   async archiveProject(id: string) {
     const res = await apiHttp.post<{ data: { archived: boolean; id: string } }>(
       `/projects/${id}/archive`
@@ -271,6 +316,20 @@ export const mobileApi = {
         assessment: HalisiAssessmentResult;
       };
     }>('/credit-requests/assess', body);
+    return unwrap(res);
+  },
+
+  async activatePartnerCredit(
+    creditRequestId: string,
+    body?: { durationMonths?: number; partnerName?: string }
+  ) {
+    const res = await apiHttp.post<{
+      data: {
+        alreadyActivated: boolean;
+        creditRequestId: string;
+        credit: CreditContract;
+      };
+    }>(`/credit-requests/${creditRequestId}/activate-partner-credit`, body ?? {});
     return unwrap(res);
   },
 

@@ -17,6 +17,7 @@ import {
   ChevronRight,
   ClipboardList,
   FolderPlus,
+  MailCheck,
   ShieldCheck,
   TrendingUp,
   Wallet,
@@ -47,6 +48,7 @@ export default function DashboardTab() {
   const firstName = user?.fullName?.split(' ')[0] || 'Entrepreneur';
   const activeCredits = (data?.credits ?? []).filter((c) => c.status === 'ACTIVE');
   const activeBalance = activeCredits.reduce((sum, c) => sum + c.remainingBalance, 0);
+  const walletCurrency = activeCredits[0]?.currency ?? 'USD';
 
   const quickActions = [
     {
@@ -106,7 +108,7 @@ export default function DashboardTab() {
                     : 'Solde disponible (aucun crédit actif)'}
                 </Text>
                 <Text style={styles.walletValue}>
-                  {formatMoney(activeBalance, user?.preferredCurrency ?? 'USD')}
+                  {formatMoney(activeBalance, walletCurrency)}
                 </Text>
               </View>
             </View>
@@ -126,6 +128,27 @@ export default function DashboardTab() {
 
           {isLoading && !data ? (
             <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 24 }} />
+          ) : null}
+
+          {user && !user.phoneVerified ? (
+            <Card
+              onPress={() =>
+                router.push({
+                  pathname: '/(auth)/otp',
+                  params: { phone: user.phone, email: user.email ?? '' },
+                })
+              }
+              style={styles.identityBanner}
+            >
+              <MailCheck size={22} color={Colors.warning} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.bannerTitle}>Vérifiez votre e-mail (code OTP requis)</Text>
+                <Text style={styles.bannerDesc}>
+                  Validez votre code OTP pour débloquer les projets, la biométrie et les crédits.
+                </Text>
+              </View>
+              <ChevronRight size={20} color={Colors.textMuted} />
+            </Card>
           ) : null}
 
           {!data?.biometric?.enrolled ? (

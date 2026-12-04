@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { prisma } from '../repositories/prisma.ts';
 import { AppError, ForbiddenError, NotFoundError } from '../utils/errors.ts';
 
-function formatCredit(c: {
+export function formatCredit(c: {
   id: string;
   creditRequestId: string;
   partnerName: string;
@@ -105,7 +105,9 @@ export async function initiateInstallmentPayment(params: {
   if (existingTx) {
     return {
       transactionId: existingTx.id,
+      partnerReference: existingTx.partnerReference,
       status: existingTx.status,
+      amount: Number(existingTx.amount.toString()),
       idempotentReplay: true,
     };
   }

@@ -102,3 +102,66 @@ export const updateProfileDto = z.object({
 export const initiateRepaymentDto = z.object({
   amount: z.coerce.number().finite().positive('Le montant doit être positif.').optional(),
 });
+
+export const changePasswordDto = z.object({
+  currentPassword: z.string().min(1, 'Mot de passe actuel requis.'),
+  newPassword: z.string().min(8, 'Nouveau mot de passe de 8 caractères minimum.').max(128),
+});
+
+export const updateProjectDto = z
+  .object({
+    name: z.string().trim().min(3).max(140).optional(),
+    pathway: z.enum(['WITH_EXISTING_CAPITAL', 'WITHOUT_CAPITAL']).optional(),
+    sector: z
+      .enum([
+        'COMMERCE',
+        'AGRICULTURE',
+        'ARTISANAT',
+        'SERVICES',
+        'RESTAURATION',
+        'TECHNOLOGIE',
+        'AUTRE',
+      ])
+      .optional(),
+    description: z.string().trim().min(15).max(2000).optional(),
+    location: z.string().trim().min(2).max(120).optional(),
+    targetAudience: z.string().trim().min(3).max(300).optional(),
+    currency: z.enum(['USD', 'CDF']).optional(),
+    totalProjectCost: z.coerce.number().finite().positive().optional(),
+    availableCapital: z.coerce.number().finite().min(0).optional(),
+    projectedMonthlyRevenue: z.coerce.number().finite().min(0).optional(),
+    projectedMonthlyExpenses: z.coerce.number().finite().min(0).optional(),
+  })
+  .refine(
+    (d) =>
+      d.totalProjectCost === undefined ||
+      d.availableCapital === undefined ||
+      d.availableCapital <= d.totalProjectCost,
+    {
+      message: 'Le capital disponible ne peut pas dépasser le coût total.',
+      path: ['availableCapital'],
+    }
+  );
+
+export const createProjectDocumentDto = z.object({
+  title: z.string().trim().min(2, 'Titre requis (2 car. min.).').max(120),
+  category: z.enum(['DEVIS', 'BUDGET', 'IDENTITE', 'AUTRE']).default('DEVIS'),
+  fileUriOrNote: z.string().trim().min(3, 'Référence ou détail requis (3 car. min.).').max(500),
+});
+
+export const activatePartnerCreditDto = z.object({
+  durationMonths: z.coerce
+    .number()
+    .int()
+    .refine((n) => [3, 6, 12, 18, 24].includes(n), {
+      message: 'Durée autorisée : 3, 6, 12, 18 ou 24 mois.',
+    })
+    .default(6),
+  partnerName: z
+    .string()
+    .trim()
+    .min(2)
+    .max(120)
+    .default('Partenaire Microfinance Bukavu'),
+});
+

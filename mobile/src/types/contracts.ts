@@ -37,6 +37,16 @@ export interface BiometricStatusResponse {
   halisiConfigured: boolean;
 }
 
+export type ProjectDocumentCategory = 'DEVIS' | 'BUDGET' | 'IDENTITE' | 'AUTRE';
+
+export interface ProjectDocumentItem {
+  id: string;
+  title: string;
+  category: ProjectDocumentCategory;
+  fileUriOrNote: string;
+  createdAt: string;
+}
+
 export interface ProjectSummary {
   id: string;
   userId: string;
@@ -55,6 +65,7 @@ export interface ProjectSummary {
     projectedMonthlyRevenue: number;
     projectedMonthlyExpenses: number;
   } | null;
+  documents?: ProjectDocumentItem[];
   createdAt: string;
   updatedAt: string;
 }

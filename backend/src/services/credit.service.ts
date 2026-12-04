@@ -154,6 +154,7 @@ export class CreditAssessmentService {
       include: {
         project: { select: { name: true } },
         assessments: { orderBy: { createdAt: 'desc' }, take: 1 },
+        credit: { select: { id: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -167,6 +168,7 @@ export class CreditAssessmentService {
       purpose: item.purpose,
       status: item.status,
       submittedAt: item.submittedAt.toISOString(),
+      creditId: item.credit?.id ?? null,
       latestAssessment: item.assessments[0]
         ? {
             id: item.assessments[0].id,
@@ -178,6 +180,7 @@ export class CreditAssessmentService {
             decision_reason: item.assessments[0].decisionReason,
             application: item.assessments[0].applicationJson,
             advisory: item.assessments[0].advisoryJson,
+            request_id: item.assessments[0].requestId,
             indicativeNotice:
               'Cette évaluation est indicative. Elle ne constitue ni une approbation ni un refus de prêt.',
             createdAt: item.assessments[0].createdAt.toISOString(),
@@ -233,6 +236,202 @@ export class CreditAssessmentService {
         : null,
     };
   }
+
+  /**
+   * Décision partenaire explicite après l'évaluation indicative HALISI :
+   * génère le contrat de crédit et son échéancier de remboursement.
+   */
+  public async activatePartnerCredit(
+    userId: string,
+    creditRequestId: string,
+    options: { durationMonths: number; partnerName: string }
+  ) {
+    const item = await prisma.creditRequest.findUnique({
+      where: { id: creditRequestId },
+      include: {
+        project: true,
+        assessments: { orderBy: { createdAt: 'desc' }, take: 1 },
+        credit: { include: { installments: { orderBy: { installmentNumber: 'asc' } } } },
+      },
+    });
+
+    if (!item) throw new NotFoundError('Demande de crédit introuvable.');
+    if (item.userId !== userId) throw new ForbiddenError();
+
+    if (item.credit) {
+      return {
+        alreadyActivated: true,
+        creditRequestId: item.id,
+        credit: {
+          id: item.credit.id,
+          creditRequestId: item.credit.creditRequestId,
+          partnerName: item.credit.partnerName,
+          principalAmount: Number(item.credit.principalAmount.toString()),
+          interestRatePercent: item.credit.interestRatePercent
+            ? Number(item.credit.interestRatePercent.toString())
+            : null,
+          partnerFeesAmount: item.credit.partnerFeesAmount
+            ? Number(item.credit.partnerFeesAmount.toString())
+            : null,
+          totalRepayableAmount: Number(item.credit.totalRepayable.toString()),
+          remainingBalance: Number(item.credit.remainingBalance.toString()),
+          currency: item.credit.currency,
+          durationMonths: item.credit.durationMonths,
+          status: item.credit.status,
+          disbursedAt: item.credit.disbursedAt?.toISOString() ?? null,
+          installments: item.credit.installments.map((i) => ({
+            id: i.id,
+            installmentNumber: i.installmentNumber,
+            dueDate: i.dueDate.toISOString(),
+            amountDue: Number(i.amountDue.toString()),
+            amountPaid: Number(i.amountPaid.toString()),
+            currency: i.currency,
+            status: i.status,
+          })),
+        },
+      };
+    }
+
+    const latestAssessment = item.assessments[0];
+    if (!latestAssessment) {
+      throw new AppError(
+        "La demande doit d'abord passer l'évaluation HALISI.",
+        400,
+        'ASSESSMENT_REQUIRED'
+      );
+    }
+
+    if (latestAssessment.finalRiskLevel === 'high') {
+      throw new AppError(
+        'Le niveau de risque élevé évalué par HALISI ne permet pas une activation directe sans garanties complémentaires auprès du partenaire.',
+        400,
+        'PARTNER_CREDIT_DECLINED'
+      );
+    }
+
+    const principal = Number(item.loanAmountUsd.toString());
+    const annualRate =
+      latestAssessment.finalInterestRate !== null
+        ? Number(latestAssessment.finalInterestRate.toString())
+        : 16;
+    const duration = options.durationMonths;
+    const totalInterest = principal * (annualRate / 100) * (duration / 12);
+    const totalRepayable = Number((principal + totalInterest).toFixed(2));
+    const baseInstallment = Number((totalRepayable / duration).toFixed(2));
+    const now = new Date();
+
+    const createdCredit = await prisma.$transaction(async (tx) => {
+      const credit = await tx.credit.create({
+        data: {
+          creditRequestId: item.id,
+          userId,
+          partnerName: options.partnerName,
+          principalAmount: principal,
+          interestRatePercent: annualRate,
+          partnerFeesAmount: 0,
+          totalRepayable,
+          remainingBalance: totalRepayable,
+          currency: HALISI_OFFICIAL_CURRENCY,
+          durationMonths: duration,
+          status: 'ACTIVE',
+          disbursedAt: now,
+        },
+      });
+
+      let allocated = 0;
+      for (let idx = 1; idx <= duration; idx += 1) {
+        const isLast = idx === duration;
+        const amountDue = isLast
+          ? Number((totalRepayable - allocated).toFixed(2))
+          : baseInstallment;
+        allocated = Number((allocated + amountDue).toFixed(2));
+
+        const dueDate = new Date(now.getFullYear(), now.getMonth() + idx, now.getDate());
+        await tx.repaymentSchedule.create({
+          data: {
+            creditId: credit.id,
+            installmentNumber: idx,
+            dueDate,
+            amountDue,
+            amountPaid: 0,
+            currency: HALISI_OFFICIAL_CURRENCY,
+            status: idx === 1 ? 'DUE' : 'UPCOMING',
+          },
+        });
+      }
+
+      await tx.creditRequest.update({
+        where: { id: item.id },
+        data: { status: 'APPROVED' },
+      });
+
+      await tx.project.update({
+        where: { id: item.projectId },
+        data: { status: 'FUNDED' },
+      });
+
+      await tx.notification.create({
+        data: {
+          userId,
+          type: 'CREDIT_REQUEST',
+          title: 'Crédit activé par le partenaire',
+          message: `Votre financement de ${principal} USD sur ${duration} mois (${options.partnerName}) est actif dans « Mes crédits ».`,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'PARTNER_CREDIT_ACTIVATED',
+          entityType: 'credit',
+          entityId: credit.id,
+          metadataJson: {
+            creditRequestId: item.id,
+            durationMonths: duration,
+            partnerName: options.partnerName,
+          },
+        },
+      });
+
+      return tx.credit.findUniqueOrThrow({
+        where: { id: credit.id },
+        include: { installments: { orderBy: { installmentNumber: 'asc' } } },
+      });
+    });
+
+    return {
+      alreadyActivated: false,
+      creditRequestId: item.id,
+      credit: {
+        id: createdCredit.id,
+        creditRequestId: createdCredit.creditRequestId,
+        partnerName: createdCredit.partnerName,
+        principalAmount: Number(createdCredit.principalAmount.toString()),
+        interestRatePercent: createdCredit.interestRatePercent
+          ? Number(createdCredit.interestRatePercent.toString())
+          : null,
+        partnerFeesAmount: createdCredit.partnerFeesAmount
+          ? Number(createdCredit.partnerFeesAmount.toString())
+          : null,
+        totalRepayableAmount: Number(createdCredit.totalRepayable.toString()),
+        remainingBalance: Number(createdCredit.remainingBalance.toString()),
+        currency: createdCredit.currency,
+        durationMonths: createdCredit.durationMonths,
+        status: createdCredit.status,
+        disbursedAt: createdCredit.disbursedAt?.toISOString() ?? null,
+        installments: createdCredit.installments.map((i) => ({
+          id: i.id,
+          installmentNumber: i.installmentNumber,
+          dueDate: i.dueDate.toISOString(),
+          amountDue: Number(i.amountDue.toString()),
+          amountPaid: Number(i.amountPaid.toString()),
+          currency: i.currency,
+          status: i.status,
+        })),
+      },
+    };
+  }
 }
 
 export const creditAssessmentService = new CreditAssessmentService();
+

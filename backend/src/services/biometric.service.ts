@@ -177,15 +177,21 @@ export class BiometricService {
   }
 
   public async deleteBiometricData(userId: string) {
-    await prisma.biometricReference.deleteMany({ where: { userId } });
-    await prisma.auditLog.create({
-      data: {
-        userId,
-        action: 'BIOMETRIC_DATA_DELETED',
-        entityType: 'user',
-        entityId: userId,
-        metadataJson: {},
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.biometricReference.deleteMany({ where: { userId } });
+      await tx.user.update({
+        where: { id: userId },
+        data: { biometricConsent: false, biometricConsentAt: null },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'BIOMETRIC_DATA_DELETED',
+          entityType: 'user',
+          entityId: userId,
+          metadataJson: {},
+        },
+      });
     });
     return { deleted: true };
   }

@@ -3,8 +3,15 @@ import assert from 'node:assert/strict';
 import axios from 'axios';
 import { validateEnv, env } from '../config/env.ts';
 import { biometricEnrollmentDto } from '../validators/biometric.validator.ts';
-import { registerDto } from '../validators/common.validator.ts';
+import {
+  activatePartnerCreditDto,
+  changePasswordDto,
+  createProjectDocumentDto,
+  registerDto,
+  updateProjectDto,
+} from '../validators/common.validator.ts';
 import { createCreditAssessmentRequestDto } from '../validators/credit.validator.ts';
+import { formatCredit } from '../services/credits.service.ts';
 import {
   HalisiApiService,
   normalizeHalisiRiskLevel,
@@ -402,5 +409,70 @@ describe('FoundCredit Backend Security, Resend OTP & HALISI Integration', () => 
     });
     assert.equal(calls503, 3);
     assert.equal(verified.match, true);
+  });
+
+  it('validates partner credit activation, project updates, documents, and password changes', () => {
+    const validActivation = activatePartnerCreditDto.safeParse({ durationMonths: 12 });
+    assert.equal(validActivation.success, true);
+    if (validActivation.success) {
+      assert.equal(validActivation.data.partnerName, 'Partenaire Microfinance Bukavu');
+    }
+
+    const invalidDuration = activatePartnerCreditDto.safeParse({ durationMonths: 7 });
+    assert.equal(invalidDuration.success, false);
+
+    const invalidProjectCap = updateProjectDto.safeParse({
+      totalProjectCost: 500,
+      availableCapital: 600,
+    });
+    assert.equal(invalidProjectCap.success, false);
+
+    const validDoc = createProjectDocumentDto.safeParse({
+      title: 'Devis matériel',
+      category: 'DEVIS',
+      fileUriOrNote: 'Facture proforma #102',
+    });
+    assert.equal(validDoc.success, true);
+
+    const shortPw = changePasswordDto.safeParse({
+      currentPassword: 'OldPassword123',
+      newPassword: 'short',
+    });
+    assert.equal(shortPw.success, false);
+  });
+
+  it('formats Credit contracts and installment numbers accurately', () => {
+    const now = new Date('2026-12-01T10:00:00.000Z');
+    const formatted = formatCredit({
+      id: 'cred-1',
+      creditRequestId: 'req-1',
+      partnerName: 'Partenaire Microfinance Bukavu',
+      principalAmount: { toString: () => '400.00' },
+      interestRatePercent: { toString: () => '16.00' },
+      partnerFeesAmount: { toString: () => '0.00' },
+      totalRepayable: { toString: () => '432.00' },
+      remainingBalance: { toString: () => '360.00' },
+      currency: 'USD',
+      durationMonths: 6,
+      status: 'ACTIVE',
+      disbursedAt: now,
+      installments: [
+        {
+          id: 'inst-1',
+          installmentNumber: 1,
+          dueDate: now,
+          amountDue: { toString: () => '72.00' },
+          amountPaid: { toString: () => '72.00' },
+          currency: 'USD',
+          status: 'PAID',
+        },
+      ],
+    });
+
+    assert.equal(formatted.principalAmount, 400);
+    assert.equal(formatted.totalRepayableAmount, 432);
+    assert.equal(formatted.remainingBalance, 360);
+    assert.equal(formatted.installments[0]?.status, 'PAID');
+    assert.equal(formatted.installments[0]?.amountPaid, 72);
   });
 });

@@ -58,3 +58,32 @@ export function getProjectProgressPercent(status: ProjectStatus): number {
       return 25;
   }
 }
+
+export function getInstallmentStatusLabel(status: 'UPCOMING' | 'DUE' | 'PAID' | 'OVERDUE' | string): string {
+  const labels: Record<string, string> = {
+    PAID: 'Payé',
+    DUE: 'À payer',
+    UPCOMING: 'À venir',
+    OVERDUE: 'En retard',
+  };
+  return labels[status] ?? status;
+}
+
+export function getDocumentCategoryLabel(category: string): string {
+  const labels: Record<string, string> = {
+    DEVIS: 'Devis fournisseur',
+    BUDGET: 'Budget détaillé',
+    IDENTITE: 'Pièce complémentaire',
+    AUTRE: 'Autre document',
+  };
+  return labels[category] ?? category;
+}
+
+export const CDF_PER_USD_INDICATIVE = 2850;
+
+export function convertToUsdIndicative(amount: number, currency: CurrencyCode): number {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  if (currency === 'USD') return Math.round(amount);
+  return Math.max(1, Math.round(amount / CDF_PER_USD_INDICATIVE));
+}
+

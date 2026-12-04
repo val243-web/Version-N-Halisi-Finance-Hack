@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -9,8 +9,8 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Info, ShieldCheck } from 'lucide-react-native';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Info, ShieldCheck } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, ErrorBanner } from '../../src/components/ui/Primitives';
 import {
@@ -24,7 +24,10 @@ import { formatDateFr, formatMoney } from '../../src/utils/format';
 
 export default function EvaluationResultScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const [durationMonths, setDurationMonths] = useState<6 | 12>(6);
+  const [activateError, setActivateError] = useState<string | null>(null);
 
   const { data: request, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['credit-request', id],
@@ -32,10 +35,28 @@ export default function EvaluationResultScreen() {
     enabled: Boolean(id),
   });
 
+  const activateMutation = useMutation({
+    mutationFn: () =>
+      mobileApi.activatePartnerCredit(String(id), {
+        durationMonths,
+        partnerName: 'Partenaire Microfinance Bukavu',
+      }),
+    onSuccess: () => {
+      setActivateError(null);
+      void queryClient.invalidateQueries({ queryKey: ['credit-request', id] });
+      void queryClient.invalidateQueries({ queryKey: ['credits'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      router.replace('/credits');
+    },
+    onError: (err) => {
+      setActivateError(getErrorMessage(err, "Impossible d'activer le crédit partenaire."));
+    },
+  });
+
   const assessment = request?.latestAssessment;
-  const riskDisplay = getHalisiRiskDisplay(
-    assessment?.final_risk_level ?? assessment?.riskLevel
-  );
+  const riskLevel = assessment?.final_risk_level ?? assessment?.riskLevel;
+  const riskDisplay = getHalisiRiskDisplay(riskLevel);
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
@@ -119,16 +140,93 @@ export default function EvaluationResultScreen() {
               </Card>
             ) : null}
 
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <ShieldCheck size={20} color={Colors.success} />
-              <Text style={styles.partnerNote}>
-                Données financières fictives saisies dans le cadre de la démonstration hackathon.
-                Seul un établissement partenaire habilité émet une décision finale.
-              </Text>
-            </Card>
+            {request.creditId ? (
+              <Card style={styles.activatedCard}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <CheckCircle2 size={22} color={Colors.success} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.partnerTitle}>Crédit partenaire activé</Text>
+                    <Text style={styles.partnerNote}>
+                      Le contrat de financement et votre échéancier de remboursement sont prêts.
+                    </Text>
+                  </View>
+                </View>
+                <Button
+                  title="Suivre mon crédit & échéancier"
+                  onPress={() => router.push('/credits')}
+                />
+              </Card>
+            ) : request.status === 'ASSESSED' && assessment ? (
+              riskLevel === 'high' ? (
+                <Card style={styles.highRiskCard}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                    <AlertTriangle size={20} color={Colors.danger} style={{ marginTop: 2 }} />
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.partnerTitle}>Garanties complémentaires requises</Text>
+                      <Text style={styles.partnerNote}>
+                        Avec un niveau de risque élevé, l’activation directe en ligne n’est pas
+                        disponible. Renforcez votre dossier (pièces justificatives ou apport
+                        initial) avant de soumettre une nouvelle demande auprès du partenaire.
+                      </Text>
+                    </View>
+                  </View>
+                </Card>
+              ) : (
+                <Card style={{ gap: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <ShieldCheck size={20} color={Colors.success} />
+                    <Text style={styles.partnerTitle}>Décision partenaire (démonstration)</Text>
+                  </View>
+                  <Text style={styles.partnerNote}>
+                    HALISI fournit uniquement une évaluation indicative. En environnement de
+                    démonstration, vous pouvez simuler la validation finale du partenaire financier
+                    habilité afin de générer votre contrat et son échéancier de remboursement.
+                  </Text>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={styles.subTitle}>Durée de remboursement souhaitée</Text>
+                    <View style={styles.durationRow}>
+                      {([6, 12] as const).map((months) => {
+                        const selected = durationMonths === months;
+                        return (
+                          <Pressable
+                            key={months}
+                            onPress={() => setDurationMonths(months)}
+                            style={[styles.durationChip, selected && styles.durationChipActive]}
+                          >
+                            <Text
+                              style={[styles.durationText, selected && styles.durationTextActive]}
+                            >
+                              {months} mois
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  {activateError ? <ErrorBanner message={activateError} /> : null}
+
+                  <Button
+                    title="Activer le crédit partenaire"
+                    loading={activateMutation.isPending}
+                    onPress={() => activateMutation.mutate()}
+                  />
+                </Card>
+              )
+            ) : (
+              <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <ShieldCheck size={20} color={Colors.success} />
+                <Text style={styles.partnerNote}>
+                  Données financières fictives saisies dans le cadre de la démonstration hackathon.
+                  Seul un établissement partenaire habilité émet une décision finale.
+                </Text>
+              </Card>
+            )}
 
             <Button
               title="Retour au tableau de bord"
+              variant="secondary"
               onPress={() => router.replace('/(tabs)')}
             />
           </>
@@ -175,5 +273,28 @@ const styles = StyleSheet.create({
   subBlock: { borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: 10, gap: 4 },
   subTitle: { fontFamily: Fonts.bold, fontSize: 13, color: Colors.text },
   subBody: { fontFamily: Fonts.regular, fontSize: 12, color: Colors.textMuted, lineHeight: 18 },
+  partnerTitle: { fontFamily: Fonts.bold, fontSize: 14, color: Colors.text },
   partnerNote: { flex: 1, fontFamily: Fonts.regular, fontSize: 12, color: Colors.textMuted, lineHeight: 18 },
+  activatedCard: {
+    gap: 12,
+    backgroundColor: Colors.successSoft,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+  },
+  highRiskCard: {
+    backgroundColor: Colors.dangerSoft,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+  },
+  durationRow: { flexDirection: 'row', gap: 10 },
+  durationChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+  },
+  durationChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primarySoft },
+  durationText: { fontFamily: Fonts.semiBold, fontSize: 13, color: Colors.text },
+  durationTextActive: { color: Colors.primary },
 });
